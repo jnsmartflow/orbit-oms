@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { requireSuperuser } from "@/lib/rbac";
+import { checkAnyPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { logAdminAction } from "@/lib/audit/log";
 import { isOrbCode } from "@/lib/customers/orbit-code";
@@ -60,7 +60,15 @@ function parseContacts(
 
 export async function POST(req: Request) {
   const session = await auth();
-  requireSuperuser(session);
+  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Tick-gated 2026-11-26 (was requireSuperuser). Do not revert.
+  // customers.canImport, in the shape of the sibling POST /api/admin/customers. Both
+  // superuser arms live inside checkAnyPermission. The old redirect() handed
+  // fetch() an HTML page instead of a JSON refusal; this answers 403 JSON.
+  const roles = session.user.roles ?? [session.user.role];
+  const allowed = await checkAnyPermission(roles, "customers", "canImport");
+  if (!allowed) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
 
   const formData = await req.formData();
   const file = formData.get("file") as File | null;

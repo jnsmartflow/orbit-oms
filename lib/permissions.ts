@@ -16,6 +16,10 @@ export interface NavItemConfig {
 export interface NavUserFlags {
   attendanceTestUser?: boolean;
   rolloutStage?:       RolloutStage;
+  // isSuperuser(session) from lib/rbac (2026-11-26). Optional: only callers that
+  // pass it get the flag arm; roleSlug === "admin" is the role arm and works
+  // everywhere. Read only by MASTERS_HREF_DEFAULTS below.
+  isSuperuser?:        boolean;
 }
 
 // Exported 2026-09-06 so the admin app switcher can read a label and an href
@@ -177,6 +181,19 @@ const ROLE_HREF_OVERRIDES: Record<string, Record<string, string>> = {
   },
 };
 
+// Non-superuser default for two master-data keys (2026-11-26). The PAGE_NAV_MAP
+// hrefs point at /admin/*, and app/(admin)/admin/layout.tsx is requireSuperuser —
+// so a person with the tick but without an override above (billing_operator,
+// operations, logistics, …) was sent to /unauthorized. /masters/* renders the
+// same screens behind a tick-only gate. Order in buildNavItems: a role override
+// wins; else superuser/admin keeps /admin/*; else this map.
+// customers + vehicles ONLY — skus and routes_areas are left for the later
+// per-person access session. Do not widen without moving their API gates too.
+const MASTERS_HREF_DEFAULTS: Record<string, string> = {
+  customers: "/masters/customers",
+  vehicles:  "/masters/vehicles",
+};
+
 // ── Reports — one tick per report ─────────────────────────────────────────────
 //
 // 🔴 THE ONE LIST OF REPORT KEYS (2026-09-17). The hub (app/reports/page.tsx),
@@ -216,7 +233,10 @@ export function buildNavItems(
   roleSlug?:  string,
   userFlags?: NavUserFlags,
 ): NavItemConfig[] {
-  const overrides = roleSlug ? (ROLE_HREF_OVERRIDES[roleSlug] ?? {}) : {};
+  const roleOverrides = roleSlug ? ROLE_HREF_OVERRIDES[roleSlug] : undefined;
+  const superuser     = roleSlug === "admin" || userFlags?.isSuperuser === true;
+  const overrides: Record<string, string> =
+    roleOverrides ?? (superuser ? {} : MASTERS_HREF_DEFAULTS);
   return PAGE_NAV_MAP
     .filter((item) => {
       // The attendance nav item is gated on user-level flags + rollout stage,
