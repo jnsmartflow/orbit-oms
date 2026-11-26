@@ -256,10 +256,15 @@ function migrateLine(line: V2CartLine): V2CartLine {
 
   // ── 2. On no tile, and its stored key is dead too ───────────────────────
   //
-  // Leave it exactly as it is. It renders, it sends, it does not badge, and
-  // nothing can delete it because no tile replaces by a key that no longer
-  // exists. That is the correct end state for a product that left the board.
-  if (boardTile(line.tileSap) === null) return line;
+  // 🔴 2026-11-26: NOT "leave it alone" any more. A dead tile key can still be
+  // a live PRODUCT code — "VELVETINO" was the Luxury Finish tile's key and is
+  // Velvetino's sap — and the search drawer for that product replaces by it
+  // (addLines(groupResolved.sap, …, null)), so a Concrete Finish line parked
+  // there was deleted on the next Velvetino edit, and searching Concrete Finish
+  // wrote a second line beside it. Same class as case 3.
+  // Key is dead: re-file under the product's own code, where a search add puts it, so a
+  // search drawer neither deletes it nor duplicates it. Safe to re-run; not in the email.
+  if (boardTile(line.tileSap) === null) return line.tileSap === sap ? line : { ...line, tileSap: sap };
 
   // ── 3. 🔴 ON NO TILE, BUT PARKED UNDER A KEY THAT IS STILL ALIVE ────────
   //

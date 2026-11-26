@@ -1,16 +1,22 @@
 -- ============================================================================
 -- VT SOFT SHEEN → order-entry tables (mo_sku_lookup_v2 + mo_order_form_index_v2)
--- 2026-11-26 · Smart Flow runs this in the Supabase SQL Editor. NO reseed.
+-- + "luxury" search words on the 5 Luxury Finish menu rows (step 2b, /po2 step 10b)
+-- 2026-11-26 · Smart Flow runs this in the Supabase SQL Editor as ONE paste. NO reseed.
 --
 -- Why SQL and not a reseed: both v2 seeds have drifted from live (a full reseed
 -- would delete 33 SKU rows / 14 menu rows and undo past fixes). The seeds were
 -- edited in the same commit so they WOULD produce exactly these rows; DRY_RUN=1
 -- proved it (SKU 1710 → 1724, +14, 0 changed; menu 465 → 469, +4, 0 changed).
--- The values below are copied from that dry-run output.
+-- Step 2b (added with the /po2 commit): the Luxury Finish tile left the /po2 board,
+-- so its 4 products (5 menu rows) gain "LUXURY,LUXURY FINISH" in the preview JSON;
+-- DRY_RUN=1 again: 469 → 469 rows, 0 added, 0 removed, only those 5 searchTokens changed.
+-- The values below are copied from those dry-run outputs.
 --
 -- Safe to re-run: every insert is guarded by WHERE NOT EXISTS.
 -- Undo:  DELETE FROM mo_order_form_index_v2 WHERE family = 'VELVET TOUCH' AND "subProduct" = 'SOFT SHEEN';
 --        DELETE FROM mo_sku_lookup_v2 WHERE material BETWEEN '9079905' AND '9079918' AND product = 'VT SOFT SHEEN';
+--        UPDATE mo_order_form_index_v2 SET "searchTokens" = replace("searchTokens", ',LUXURY,LUXURY FINISH', '')
+--          WHERE family = 'VT SPECIALTY' AND "searchTokens" LIKE '%,LUXURY,LUXURY FINISH';
 -- ============================================================================
 
 -- 1) 14 SKU rows, copied from the legacy rows (category VT / product SOFT SHEEN)
@@ -51,8 +57,37 @@ WHERE NOT EXISTS (
   WHERE m."family" = n."family" AND m."subProduct" = n."subProduct" AND m."baseColour" = n."baseColour"
 );
 
+-- 2b) "luxury" search words on the 5 Luxury Finish rows (search-only on /po2 since
+--     2026-11-26). Matched on the unique key (family, subProduct, baseColour — '' is a
+--     real value here, not NULL) AND on the exact old text, so a re-run changes nothing
+--     and a row edited since is left alone (it then reads MISSING in '5 luxury').
+UPDATE mo_order_form_index_v2 m
+SET "searchTokens" = u.new_tokens
+FROM (VALUES
+  ('VT CONCRETE FINISH', '',
+   'CONCRETE FINISH,VT CONCRETE,ARCHI CONCRETE,VT SPECIALTY,VELVET TOUCH',
+   'CONCRETE FINISH,VT CONCRETE,ARCHI CONCRETE,VT SPECIALTY,VELVET TOUCH,LUXURY,LUXURY FINISH'),
+  ('VELVETINO', 'GOLD',
+   'VELVETINO,VELVETINO GOLD,VT SPECIALTY,VELVET TOUCH',
+   'VELVETINO,VELVETINO GOLD,VT SPECIALTY,VELVET TOUCH,LUXURY,LUXURY FINISH'),
+  ('VELVETINO', 'SILVER',
+   'VELVETINO,VELVETINO SILVER,VT SPECIALTY,VELVET TOUCH',
+   'VELVETINO,VELVETINO SILVER,VT SPECIALTY,VELVET TOUCH,LUXURY,LUXURY FINISH'),
+  ('VT MARBLE', '',
+   'VT MARBLE,MARBLE FINISH,VT SPECIALTY,VELVET TOUCH',
+   'VT MARBLE,MARBLE FINISH,VT SPECIALTY,VELVET TOUCH,LUXURY,LUXURY FINISH'),
+  ('VT CLEAR COAT', '',
+   'VT CLEAR COAT,CLEAR COAT MATT,VT SPECIALTY,VELVET TOUCH',
+   'VT CLEAR COAT,CLEAR COAT MATT,VT SPECIALTY,VELVET TOUCH,LUXURY,LUXURY FINISH')
+) AS u(sub, base, old_tokens, new_tokens)
+WHERE m."family" = 'VT SPECIALTY'
+  AND m."subProduct" = u.sub
+  AND m."baseColour" = u.base
+  AND m."searchTokens" = u.old_tokens;
+
 -- 3) ONE result set. Expect: 14 'sku' rows, 4 'menu' rows, 4 'join' rows each with
---    packs ≥ 1 (BW/90/92 = 4, 93 = 2), and a final 'check' row reading PASS.
+--    packs ≥ 1 (BW/90/92 = 4, 93 = 2), a 'check' row reading PASS, and 5 '5 luxury'
+--    rows reading 'has luxury'.
 SELECT * FROM (
   SELECT '1 sku'::text AS kind, v."material"::text AS a, v."product"::text AS b, v."category"::text AS c,
          v."baseColour"::text AS d, v."packCode"::text AS e, v."isPrimary"::text AS f, v."description"::text AS g
@@ -88,5 +123,13 @@ SELECT * FROM (
                                                   WHERE v."product" = m."product" AND v."baseColour" = m."baseColour" AND v."isPrimary" = true))
               THEN 'PASS' ELSE 'FAIL' END,
          NULL::text, NULL::text, NULL::text
+  UNION ALL
+  SELECT '5 luxury', m."subProduct"::text, m."baseColour"::text, m."displayName"::text,
+         m."isActive"::text, NULL::text,
+         CASE WHEN m."searchTokens" LIKE '%,LUXURY,LUXURY FINISH' THEN 'has luxury' ELSE 'MISSING' END,
+         m."searchTokens"::text
+  FROM mo_order_form_index_v2 m
+  WHERE m."family" = 'VT SPECIALTY'
+    AND m."subProduct" IN ('VT CONCRETE FINISH', 'VELVETINO', 'VT CLEAR COAT', 'VT MARBLE')
 ) r
 ORDER BY r.kind, r.a, r.d;

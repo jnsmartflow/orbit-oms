@@ -394,7 +394,8 @@ export const TILE_IMAGES: ReadonlySet<string> = new Set([
   // 2026-09-10: five tiles that used to BORROW a file through TILE_ART_ALIAS
   // now own one in public/PO/board/, so their slugs are declared here.
   "superclean", "vt-eterna", "smart-choice", "promise-sheen",
-  "coats-additives", "vt-specialty",
+  "coats-additives", "vt-specialty",   // vt-specialty: unused since 2026-11-26 (Luxury Finish tile off the board), kept in case it returns
+  "soft-sheen",                        // 2026-11-26, VT Soft Sheen tile
   // ⚠ "thinner" IS DELIBERATELY ABSENT, 2026-09-10. The file
   // public/PO/board/thinner.webp IS STILL ON DISK and is NOT deleted — the
   // picture is simply not of this product, and a tin that is not the thing is
@@ -670,7 +671,8 @@ export const TRANSPARENT_ART: ReadonlySet<string> = new Set([
   // ── TILE art — public/PO/board/<slug>.webp ────────────────────────────
   "gloss", "super-satin", "promise-enamel", "pu-enamel",
   "stay-bright", "supercover", "superclean",
-  "pearl-glo", "platinum-glo", "vt-eterna", "vt-specialty",
+  "pearl-glo", "platinum-glo", "vt-eterna", "vt-specialty",   // vt-specialty: unused since 2026-11-26, kept in case the tile returns
+  "soft-sheen",
   "smart-choice", "promise-int", "promise-primer", "promise-sheen",
   "protect-dustproof", "protect-hi-sheen", "max", "powerflexx",
   "ext-acrylic",
@@ -2250,33 +2252,10 @@ export const BOARD: readonly V2BoardFamily[] = [
           { sap: "VT ETERNA MATT",     label: "Matt", slug: "product-vt-eterna-matt" },
           { sap: "VT ETERNA HI-SHEEN", label: "Hi-Sheen", slug: "product-vt-eterna-hi-sheen" },
         ] },
-      // 🔴 FOUR MEMBERS, NOT SIX. VT DIAMOND GLO and VAF LEFT THE BOARD on
-      // 2026-09-07 and are search-only again. Diamond Glo was the family
-      // crossing — it is VELVET TOUCH, not VT SPECIALTY — and at 6 lines/90d
-      // it was not earning the confusion; VAF at 3 lines was the tail of the
-      // tail. What is left is the four products the family actually is.
-      //
-      // ⚠ A LINE SAVED WHILE THEY WERE MEMBERS STILL CARRIES tileSap
-      // "VELVETINO". That sap is STILL a live tile key, so the storage
-      // migration reads it as already correct and leaves it — and the next
-      // edit of this tile replaces by tile key and deletes it. Reproduced and
-      // reported 2026-09-07; the fix belongs in v2-storage.ts, not here.
-      // ⚠ THE KEY SAYS VELVETINO AND VELVETINO IS SECOND, 2026-09-10 — owner's
-      // sequence: Concrete Finish, Velvetino, Clear, Marble. Same rule as
-      // Eterna and Hydro PU above: the key is FROZEN, not tidied to follow the
-      // order. It still names a member this tile HOLDS, which is the only thing
-      // that matters — addLines filters `l.tileSap === tileKey`
-      // (po-v2-page.tsx:709), so a key naming a member that had LEFT would
-      // silently delete every stored Velvetino line. Reordering inside the tile
-      // touches nothing stored: a cart line carries the tile KEY, never a
-      // position.
-      { key: "VELVETINO", label: "Luxury Finish", slug: "vt-specialty",
-        members: [
-          { sap: "VT CONCRETE FINISH", label: "Concrete Finish" },
-          { sap: "VELVETINO",          label: "Velvetino" },
-          { sap: "VT CLEAR COAT",      label: "Clear Coat" },
-          { sap: "VT MARBLE",          label: "Marble" },
-        ] },
+      // 2026-11-26: Luxury Finish tile removed (lowest VT tile, 96 lines/90d); its 4 products are search-only. Do not re-add without owner decision.
+      // (Stored lines still filed under its dead key "VELVETINO" are re-filed by migrateLine case 2, v2-storage.ts.)
+      { key: "VT SOFT SHEEN", label: "Soft Sheen", slug: "soft-sheen",
+        members: [{ sap: "VT SOFT SHEEN", label: "Soft Sheen" }] },
     ],
   },
   {
