@@ -396,12 +396,13 @@ export const TILE_IMAGES: ReadonlySet<string> = new Set([
   "superclean", "vt-eterna", "smart-choice", "promise-sheen",
   "coats-additives", "vt-specialty",   // vt-specialty: unused since 2026-11-26 (Luxury Finish tile off the board), kept in case it returns
   "soft-sheen",                        // 2026-11-26, VT Soft Sheen tile
+  "hydro-pu",                          // 2026-11-26, Wood Hydro PU tile — its first photo
   // ⚠ "thinner" IS DELIBERATELY ABSENT, 2026-09-10. The file
   // public/PO/board/thinner.webp IS STILL ON DISK and is NOT deleted — the
   // picture is simply not of this product, and a tin that is not the thing is
   // worse than no tin: it teaches a salesman the wrong shape. Undeclaring the
   // slug is how a tile goes back to its plain family wash, which is exactly
-  // what GVA and Hydro PU already do on purpose.
+  // what GVA already does on purpose (Hydro PU did too, until it got a photo 2026-11-26).
   //
   // 🔴 EXACTLY ONE TILE USED THIS SLUG and no member did — checked by walking
   // BOARD, not by reading the name. So this blanks "Thinner & More" and
@@ -673,6 +674,7 @@ export const TRANSPARENT_ART: ReadonlySet<string> = new Set([
   "stay-bright", "supercover", "superclean",
   "pearl-glo", "platinum-glo", "vt-eterna", "vt-specialty",   // vt-specialty: unused since 2026-11-26, kept in case the tile returns
   "soft-sheen",
+  "hydro-pu",                          // 2026-11-26
   "smart-choice", "promise-int", "promise-primer", "promise-sheen",
   "protect-dustproof", "protect-hi-sheen", "max", "powerflexx",
   "ext-acrylic",
