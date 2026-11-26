@@ -51,7 +51,7 @@ const DRY_RUN      = process.env.DRY_RUN === "1";
 // Locked expectations from the May 6 preview run. If the JSON drifts from
 // these the script refuses to seed — better to fail loudly than to ship
 // surprise data into v2.
-const EXPECTED_TOTAL_NEW_ROWS    = 518;  // …; VT SPECIALTY net −4 2026-06-13; REMAINING-5 net −2 [TILE +1, LUSTRE −2 (drop BW-dup+YELLOW, +96), FLOOR PLUS −1 (drop BW)] 2026-06-14; SPRAY PAINT +11 2026-06-14; M900 GLOSS +12 2026-06-14; 5IN1 GLOSS +10 2026-06-15; TOOLS STICKERS +1 2026-06-24
+const EXPECTED_TOTAL_NEW_ROWS    = 522;  // VT SOFT SHEEN +4 2026-11-26; …; VT SPECIALTY net −4 2026-06-13; REMAINING-5 net −2 [TILE +1, LUSTRE −2 (drop BW-dup+YELLOW, +96), FLOOR PLUS −1 (drop BW)] 2026-06-14; SPRAY PAINT +11 2026-06-14; M900 GLOSS +12 2026-06-14; 5IN1 GLOSS +10 2026-06-15; TOOLS STICKERS +1 2026-06-24
 const EXPECTED_WARNINGS          = 0;
 
 // ── PROMISE transform constants ────────────────────────────────────────
@@ -324,6 +324,7 @@ const CONFIRMED_SUBPRODUCT_MAP: Record<string, string> = {
   "ETERNA":                 "VT ETERNA",
   "ETERNA MATT":            "VT ETERNA MATT",
   "ETERNA HI-SHEEN":        "VT ETERNA HI-SHEEN",
+  "SOFT SHEEN":             "VT SOFT SHEEN",        // 2026-11-26
   // PU ENAMEL (2026-06-13): identity join-key so menu.product is non-null → its
   // (previously dormant) base aliases fire + §7.8 bakes the alias search words.
   // Stock product == subProduct already (joins via subProduct today), pack join
@@ -860,7 +861,7 @@ async function main(): Promise<void> {
   const VELVET_TOUCH_UI: Record<string, string> = {
     "PEARL GLO": "Pearl", "PLATINUM GLO": "Platinum", "DIAMOND GLO": "Diamond",
     "ETERNA": "Eterna", "ETERNA MATT": "Eterna Matt", "ETERNA HI-SHEEN": "Eterna Hi-Sheen",
-    "ETERNA BASECOAT": "Eterna Basecoat",
+    "ETERNA BASECOAT": "Eterna Basecoat", "SOFT SHEEN": "Soft Sheen",
   };
   const glossBase = (base: string | null): boolean => {
     const b = (base ?? "").trim().toUpperCase();

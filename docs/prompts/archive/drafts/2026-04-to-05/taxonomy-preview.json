@@ -4,7 +4,7 @@
   "summary": {
     "totalLegacyTriples": 560,
     "totalLegacySkuCount": 1599,
-    "totalNewRows": 518,
+    "totalNewRows": 522,
     "crossListedExtraRows": 68,
     "suppressedPlainRows": 19,
     "skippedTriples": 82,
@@ -2917,6 +2917,54 @@
         "sortOrder": 2223,
         "isActive": true,
         "skuCount": 4
+      },
+      {
+        "family": "VELVET TOUCH",
+        "subProduct": "SOFT SHEEN",
+        "displayName": "Soft Sheen",
+        "searchTokens": "SOFT SHEEN, VT SOFT SHEEN, SOFTSHEEN, VT SOFTSHEEN, VELVET TOUCH, VT, DULUX VT",
+        "baseColour": "BRILLIANT WHITE",
+        "productType": "BASE_VARIANT",
+        "tinterType": null,
+        "sortOrder": 2230,
+        "isActive": true,
+        "skuCount": 4
+      },
+      {
+        "family": "VELVET TOUCH",
+        "subProduct": "SOFT SHEEN",
+        "displayName": "Soft Sheen",
+        "searchTokens": "SOFT SHEEN, VT SOFT SHEEN, SOFTSHEEN, VT SOFTSHEEN, VELVET TOUCH, VT, DULUX VT",
+        "baseColour": "90 BASE",
+        "productType": "BASE_VARIANT",
+        "tinterType": null,
+        "sortOrder": 2231,
+        "isActive": true,
+        "skuCount": 4
+      },
+      {
+        "family": "VELVET TOUCH",
+        "subProduct": "SOFT SHEEN",
+        "displayName": "Soft Sheen",
+        "searchTokens": "SOFT SHEEN, VT SOFT SHEEN, SOFTSHEEN, VT SOFTSHEEN, VELVET TOUCH, VT, DULUX VT",
+        "baseColour": "92 BASE",
+        "productType": "BASE_VARIANT",
+        "tinterType": null,
+        "sortOrder": 2232,
+        "isActive": true,
+        "skuCount": 4
+      },
+      {
+        "family": "VELVET TOUCH",
+        "subProduct": "SOFT SHEEN",
+        "displayName": "Soft Sheen",
+        "searchTokens": "SOFT SHEEN, VT SOFT SHEEN, SOFTSHEEN, VT SOFTSHEEN, VELVET TOUCH, VT, DULUX VT",
+        "baseColour": "93 BASE",
+        "productType": "BASE_VARIANT",
+        "tinterType": null,
+        "sortOrder": 2233,
+        "isActive": true,
+        "skuCount": 2
       },
       {
         "family": "VELVET TOUCH",

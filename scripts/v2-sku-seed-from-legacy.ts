@@ -529,6 +529,7 @@ const VT_PRODUCT_RENAME: Record<string, string> = {
   "ETERNA":          "VT ETERNA",
   "ETERNA MATT":     "VT ETERNA MATT",
   "ETERNA HI-SHEEN": "VT ETERNA HI-SHEEN",
+  "SOFT SHEEN":      "VT SOFT SHEEN",   // 2026-11-26
 };
 
 // ── STAINER product rename (2026-06-14) ─────────────────────────────────────
