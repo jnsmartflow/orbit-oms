@@ -49,6 +49,7 @@ import { applySoTagHolds } from "@/lib/billing/telephonic-apply";
 import { catchChallanObds } from "@/lib/challan-orders/reconcile";
 import { CHALLAN_ELIGIBLE_SMU } from "@/lib/import-upsert/types";
 import { smuNameFromCode } from "@/lib/import-upsert/smu-name";
+import { isTintingLine } from "@/lib/import-upsert/tinting";
 import { CHALLAN_CHECK_FAILED_STATUS, finalBatchStatus } from "@/lib/challan-orders/check-failed";
 import { CHALLAN_LINKED, NOT_CHALLAN_LINKED } from "@/lib/workflow-stages";
 import { BILLING_CI_HOLD_NOTE, MAIL_ORDER_AUTO_HOLD_NOTE, MAIL_ORDER_BILLING_HOLD_NOTE } from "@/lib/floor/hold-log";
@@ -3683,7 +3684,16 @@ async function processAutoImportRows(
       const lineIdRaw  = toInt(lr["line_id"]) ?? 0;
       const unitQty    = toInt(lr["unit_qty"]) ?? 0;
       const volumeLine = toNum(lr["volume_line"]);
-      const isTinting  = parseBooleanCell(lr["Tinting"]);
+      // 2026-11-27: isTinting is computed on the server from SMU Code. The depot script's Get-Tinting gates
+      // on the SMU name, which Breakwalls sends as 'Deco' since 12 Nov 2026. Do not revert to trusting lr['Tinting'].
+      // (lib/import-upsert/tinting.ts.) The payload flag is still read, only to log drift.
+      const isTinting  = isTintingLine(toStr(hr["SMU Code"]), toStr(hr["SMU"]), toStr(lr["sku_description"]));
+      const payloadTinting = parseBooleanCell(lr["Tinting"]);
+      if (payloadTinting !== isTinting) {
+        console.warn("[auto-import] isTinting differs from payload flag — server rule used", {
+          batchRef, obdNumber, lineId: lineIdRaw, sku: skuCodeRaw, payload: payloadTinting, server: isTinting,
+        });
+      }
 
       // The payload's own article/article_tag, computed by the depot PC's
       // Get-ArticleInfo against Master\pack-sizes.txt.
