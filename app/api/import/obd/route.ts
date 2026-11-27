@@ -48,6 +48,7 @@ import type { ArticleRollup, PackCatalog } from "@/lib/article-tag";
 import { applySoTagHolds } from "@/lib/billing/telephonic-apply";
 import { catchChallanObds } from "@/lib/challan-orders/reconcile";
 import { CHALLAN_ELIGIBLE_SMU } from "@/lib/import-upsert/types";
+import { smuNameFromCode } from "@/lib/import-upsert/smu-name";
 import { CHALLAN_CHECK_FAILED_STATUS, finalBatchStatus } from "@/lib/challan-orders/check-failed";
 import { CHALLAN_LINKED, NOT_CHALLAN_LINKED } from "@/lib/workflow-stages";
 import { BILLING_CI_HOLD_NOTE, MAIL_ORDER_AUTO_HOLD_NOTE, MAIL_ORDER_BILLING_HOLD_NOTE } from "@/lib/floor/hold-log";
@@ -1238,7 +1239,9 @@ async function handlePreview(req: Request, session: Session): Promise<NextRespon
       batchId,
       obdNumber,
       sapStatus:           toStr(hr["Status"])              || null,
-      smu:                 toStr(hr["SMU"])                 || null,
+      // 2026-11-27: Breakwalls sends SMU='Deco' for every division since 12 Nov 2026 — name is derived
+      // from SMU Code. Do not revert to copying hr['SMU']. (lib/import-upsert/smu-name.ts)
+      smu:                 smuNameFromCode(toStr(hr["SMU Code"]), toStr(hr["SMU"])),
       smuCode:             toStr(hr["SMU Code"])            || null,
       materialType:        toStr(hr["MaterialType"])        || null,
       natureOfTransaction: toStr(hr["NatureOfTransaction"]) || null,
@@ -1670,7 +1673,11 @@ async function handleConfirm(req: Request, session: Session): Promise<NextRespon
         return tA - tB;
       });
 
+    // 2026-11-27: one createChallanForOrder call per bill (the manual-SAP helper —
+    // idempotent, skips a challan-linked bill, P2002 retry). Each bill in its own
+    // try/catch so one failure no longer drops every later bill of the batch.
     if (challanOrders.length > 0) {
+      let created = 0;
       try {
         // Get current max challan number
         const lastChallan = await prisma.delivery_challans.findFirst({
@@ -1688,19 +1695,18 @@ async function handleConfirm(req: Request, session: Session): Promise<NextRespon
         const year = new Date().getFullYear();
 
         for (const co of challanOrders) {
-          const challanNumber = `CHN-${year}-${String(nextSeq).padStart(5, "0")}`;
-          await prisma.delivery_challans.create({
-            data: {
-              orderId: co.orderId,
-              challanNumber,
-            },
-          });
-          nextSeq++;
+          try {
+            await createChallanForOrder(co.orderId, () => nextSeq++, year);
+            created++;
+          } catch (err) {
+            // Non-fatal — log and carry on with the next bill
+            console.warn("[import] Challan auto-creation failed for bill", { obdNumber: co.obdNumber, err });
+          }
         }
 
-        console.log(`[import] Auto-created ${challanOrders.length} delivery challan(s)`);
+        console.log(`[import] Auto-challan pass: ${created}/${challanOrders.length} bill(s) attempted without error`);
       } catch (err) {
-        // Non-fatal — log but don't fail the import
+        // Baseline read failed — non-fatal, log but don't fail the import
         console.error("[import] Challan auto-creation failed:", err);
       }
     }
@@ -3805,7 +3811,9 @@ async function processAutoImportRows(
       batchId,
       obdNumber,
       sapStatus:           toStr(hr["Status"])              || null,
-      smu:                 toStr(hr["SMU"])                 || null,
+      // 2026-11-27: Breakwalls sends SMU='Deco' for every division since 12 Nov 2026 — name is derived
+      // from SMU Code. Do not revert to copying hr['SMU']. (lib/import-upsert/smu-name.ts)
+      smu:                 smuNameFromCode(toStr(hr["SMU Code"]), toStr(hr["SMU"])),
       smuCode:             toStr(hr["SMU Code"])            || null,
       materialType:        toStr(hr["MaterialType"])        || null,
       natureOfTransaction: toStr(hr["NatureOfTransaction"]) || null,
@@ -4227,19 +4235,21 @@ async function processAutoImportRows(
 
         const year = new Date().getFullYear();
 
+        // 2026-11-27: one createChallanForOrder call per bill — see the
+        // manual-template site. One failure no longer drops the rest of the batch.
+        let created = 0;
         for (const co of challanOrders) {
-          const challanNumber = `CHN-${year}-${String(nextSeq).padStart(5, "0")}`;
-          await prisma.delivery_challans.create({
-            data: {
-              orderId: co.orderId,
-              challanNumber,
-            },
-          });
-          nextSeq++;
+          try {
+            await createChallanForOrder(co.orderId, () => nextSeq++, year);
+            created++;
+          } catch (err) {
+            console.warn("[auto-import] Challan auto-creation failed for bill", { obdNumber: co.obdNumber, err });
+          }
         }
 
-        console.log(`[auto-import] Auto-created ${challanOrders.length} delivery challan(s)`);
+        console.log(`[auto-import] Auto-challan pass: ${created}/${challanOrders.length} bill(s) attempted without error`);
       } catch (err) {
+        // Baseline read failed — non-fatal
         console.error("[auto-import] Challan auto-creation failed:", err);
       }
     }
