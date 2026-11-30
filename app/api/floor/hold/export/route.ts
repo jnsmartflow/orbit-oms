@@ -36,7 +36,7 @@ export async function GET(req: Request) {
 
   const rows = await getFloorHold(scope, undefined, undefined, undefined, { floorExtras: true });
   const now = new Date();
-  const body = buildHoldWorkbook(rows, view, now);
+  const body = buildHoldWorkbook(rows, view, now, scope);
   const filename = holdExportFilename(view, now);
 
   return new NextResponse(body, {

@@ -646,6 +646,10 @@ export interface FloorHoldRow extends FloorPartyFields {
   /** salesOfficerByOrder (lib/floor/queries.ts) — the board's SO, as shown. */
   salesOfficerName?: string | null;
   salesOfficerSource?: FloorSalesOfficerSource | null;
+  /** The division code (2026-11-30, hold by division) — orders.smu through
+   *  SMU_CODE_BY_NAME, in memory, the board's own rule (queries.ts smuCode).
+   *  null = no SMU or a name not in the map. lib/floor/hold-divisions.ts reads it. */
+  smuCode?: string | null;
 }
 
 /** Cancel & CI source chip. auto_bill_only is Billing (mail-order CI mark) or

@@ -168,7 +168,7 @@ export function stopCount(rows: FloorBoardRow[]): number {
  * there is a weight at all, so the two can never disagree about "—". Display
  * only — nothing rounded here is fed back into arithmetic.
  */
-export function kgText(rows: FloorBoardRow[]): string {
+export function kgText(rows: Array<Pick<FloorBoardRow, "weightKg" | "isGift">>): string {
   const w = sumWeightKg(rows);
   if (formatWeightKg(w.kg) === null) return "—";
   return `${Math.round(w.kg).toLocaleString("en-US")}${w.unknown > 0 ? "+" : ""}`;

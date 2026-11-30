@@ -2148,6 +2148,8 @@ export async function getFloorHold(
             stopKey: computeDropKey(order),
             salesOfficerName: salesOfficers.get(order.id)?.name ?? null,
             salesOfficerSource: salesOfficers.get(order.id)?.source ?? null,
+            // Hold by division (2026-11-30) — no read: order.smu is already here.
+            smuCode: order.smu !== null ? (SMU_CODE_BY_NAME[order.smu] ?? null) : null,
           }
         : {}),
     };

@@ -13,6 +13,13 @@
 // newest hold on top and the newest hold first inside. The toolbar's
 // [ All | Today · N ] shows only bills held today (IST) by a recorded hold event.
 //
+// BY DIVISION (2026-11-30, owner; mockup docs/mockups/floor-hold/hold-by-division.html).
+// A stats panel (hold-stats.tsx) above the toolbar, and the Floor tab's own
+// DivisionBand above each division's dealer groups. Divisions AND the dealer
+// groups inside them are now ordered by litres, highest first (this tab only —
+// the newest-hold order above survives as the tie-break). Grouping, totals and
+// order: lib/floor/hold-divisions.ts, shared with Export XLS. "Bills" = OBDs.
+//
 // The rows are drawn by the SHARED held-bills table, components/floor/hold-table.tsx,
 // with its OPT-IN floor look (`look="floor"`, the SO / Area / Vol-KG columns,
 // `columnWidths`, `showSelectAll={false}`). Freight Trips uses the same table
@@ -44,7 +51,10 @@ import {
   type FloorDeskKey,
   type SelectionUnit,
 } from "@/lib/floor/selection";
-import { groupHoldByDealer, isHeldToday, type HoldDealerGroup } from "@/lib/floor/hold-groups";
+import { isHeldToday, type HoldDealerGroup } from "@/lib/floor/hold-groups";
+import { buildHoldDivisions } from "@/lib/floor/hold-divisions";
+import { HoldStats } from "./hold-stats";
+import { DivisionBand } from "./ship-to-blocks";
 import { countArticles } from "@/lib/floor/format";
 import type { FloorHoldRow } from "@/lib/floor/types";
 import type { DispatchWindow } from "@/components/floor/dispatch-slot-picker";
@@ -119,7 +129,9 @@ export function HoldTab({
   // What is ON SCREEN. Selection, the bar and every action read this, never the
   // whole list — a tick hidden by the Today filter must not be released.
   const shown = todayOnly ? todayRows : list;
-  const groups = useMemo(() => groupHoldByDealer(shown), [shown]);
+  // BY DIVISION (2026-11-30): divisions, then their dealer groups, both by
+  // litres — the panel, the bands and the groups all read this one view.
+  const view = useMemo(() => buildHoldDivisions(shown), [shown]);
 
   // A search jump onto a bill Today would hide → back to All, so it can be lit.
   useEffect(() => {
@@ -203,6 +215,8 @@ export function HoldTab({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* Stats panel (2026-11-30) — what the list below shows. */}
+      {!loading && !error && <HoldStats view={view} />}
       {/* Toolbar — All / Today + Export XLS. */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-[#fcfcfd] px-3.5 py-[7px]">
         {!loading && !error && (
@@ -279,27 +293,32 @@ export function HoldTab({
             </button>
           </div>
         ) : (
-          groups.map((g) => (
-            <div key={g.key}>
-              <DealerHeader
-                group={g}
-                selection={selection}
-                onToggleAll={() => setSelection((s) => toggleAllHoldKeys(s, g.rows))}
-              />
-              <HoldTable
-                rows={g.rows}
-                now={now}
-                selection={selection}
-                perInvoice
-                look="floor"
-                columns={FLOOR_HOLD_COLUMNS}
-                columnWidths={FLOOR_HOLD_WIDTHS}
-                showSelectAll={false}
-                onToggleKey={(k) => setSelection((s) => toggleKey(s, k))}
-                onToggleRow={(id) => setSelection((s) => toggleKey(s, id))}
-                onToggleAll={(rs) => setSelection((s) => toggleAllHoldKeys(s, rs))}
-                onOpenRow={onOpenDetail}
-              />
+          view.divisions.map((d, di) => (
+            <div key={d.key}>
+              <DivisionBand band={d} first={di === 0} />
+              {d.groups.map((g) => (
+                <div key={g.key}>
+                  <DealerHeader
+                    group={g}
+                    selection={selection}
+                    onToggleAll={() => setSelection((s) => toggleAllHoldKeys(s, g.rows))}
+                  />
+                  <HoldTable
+                    rows={g.rows}
+                    now={now}
+                    selection={selection}
+                    perInvoice
+                    look="floor"
+                    columns={FLOOR_HOLD_COLUMNS}
+                    columnWidths={FLOOR_HOLD_WIDTHS}
+                    showSelectAll={false}
+                    onToggleKey={(k) => setSelection((s) => toggleKey(s, k))}
+                    onToggleRow={(id) => setSelection((s) => toggleKey(s, id))}
+                    onToggleAll={(rs) => setSelection((s) => toggleAllHoldKeys(s, rs))}
+                    onOpenRow={onOpenDetail}
+                  />
+                </div>
+              ))}
             </div>
           ))
         )}

@@ -35,7 +35,7 @@ import type { FloorBoardRow } from "@/lib/floor/types";
  * Decorative Projects indigo — CLAUDE_UI §56, card-atoms SmuBadge); 70 and
  * Other are the mockup's neutral greys.
  */
-const BAND_COLOURS: Record<DivisionKey, { fg: string; bg: string }> = {
+export const BAND_COLOURS: Record<DivisionKey, { fg: string; bg: string }> = {
   "70": { fg: "#55556a", bg: "#f4f4f7" },
   "77": { fg: "#0891b2", bg: "#ecfeff" },
   "74": { fg: "#4f46e5", bg: "#eef2ff" },
@@ -51,7 +51,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * "— kg". A block of GIFT bills only (their L / kg are placeholders the helpers
  * count as 0) reads "1 bill · gift" instead.
  */
-function figures(rows: FloorBoardRow[]): string {
+function figures(rows: BandRow[]): string {
   const parts = [plural(rows.length, "bill", "bills")];
   const litres = formatLitres(sumLitres(rows));
   if (litres !== "0") parts.push(`${litres} L`);
@@ -61,7 +61,19 @@ function figures(rows: FloorBoardRow[]): string {
   return parts.join(" · ");
 }
 
-export function DivisionBand({ band, first }: { band: DivisionBandModel; first: boolean }) {
+/**
+ * What a band reads off its rows — the load fields only, so the On hold tab
+ * (FloorHoldRow, 2026-11-30) draws the SAME band from its own rows.
+ */
+type BandRow = Pick<FloorBoardRow, "volumeLitres" | "isGift" | "weightKg">;
+
+export function DivisionBand({
+  band,
+  first,
+}: {
+  band: Pick<DivisionBandModel, "key" | "name"> & { rows: BandRow[] };
+  first: boolean;
+}) {
   const c = BAND_COLOURS[band.key];
   return (
     <div
