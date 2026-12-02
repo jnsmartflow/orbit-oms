@@ -10,6 +10,7 @@
 import type { StockAuditStatus } from "./status";
 import type { CatalogRow } from "./sku-search";
 import type { StockCondition } from "./line-fields";
+import type { ConditionSplit } from "./summary";
 
 /** v27.82 — one condition per entry (mixed stock = separate entries). The
  *  value list lives in line-fields.ts STOCK_CONDITIONS beside its validator. */
@@ -123,8 +124,10 @@ export interface AuditStats {
   countersActive: number;
 }
 
-/** SKU summary row (all counters merged). */
-export interface SkuSummaryRow {
+/** SKU summary row (all counters merged). v27.82: + soundQty / leakyQty /
+ *  damagedQty (ConditionSplit). NULL-condition lines count in qty ONLY, so the
+ *  three can sum to less than qty (lib/stock-audit/summary.ts). */
+export interface SkuSummaryRow extends ConditionSplit {
   material: string;
   description: string | null;
   pack: string | null;

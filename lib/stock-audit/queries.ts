@@ -27,6 +27,7 @@ import { formatPack } from "@/lib/place-order/pack";
 import { STOCK_AUDIT_STATUS, type StockAuditStatus } from "./status";
 import { TAGGED_CODE } from "./sku-search";
 import { isStockCondition } from "./line-fields";
+import { summariseBySku } from "./summary";
 // 🔴 `import type` — load-bearing (the lib/ci/queries.ts rule). A plain import
 // would pull the `xlsx` bundle into every stock-audit route's module graph.
 import type { StockAuditRegisterRow } from "./workbook";
@@ -250,6 +251,7 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
       skuDescription: true,
       skuPack: true,
       qty: true,
+      condition: true,
       countedById: true,
       createdAt: true,
       updatedAt: true,
@@ -257,28 +259,11 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
     orderBy: { createdAt: "asc" },
   });
 
-  // SKU summary — the LATEST line's snapshot names the row (ordered asc above).
-  const skuMap = new Map<string, SkuSummaryRow>();
-  for (const l of lines) {
-    const row = skuMap.get(l.material);
-    if (!row) {
-      skuMap.set(l.material, {
-        material: l.material,
-        description: l.skuDescription,
-        pack: l.skuPack,
-        inCatalog: l.inCatalog,
-        qty: l.qty,
-        lines: 1,
-      });
-    } else {
-      row.qty += l.qty;
-      row.lines += 1;
-      if (l.skuDescription !== null) row.description = l.skuDescription;
-      if (l.skuPack !== null) row.pack = l.skuPack;
-      row.inCatalog = row.inCatalog || l.inCatalog;
-    }
-  }
-  let skus = Array.from(skuMap.values()).sort((a, b) => a.material.localeCompare(b.material));
+  // SKU summary — summary.ts is the one place lines are summed per SKU
+  // (Total + the v27.82 Sound / Leaky / Damaged split). The LATEST line's
+  // snapshot names the row (ordered asc above).
+  const allSkus: SkuSummaryRow[] = summariseBySku(lines);
+  let skus = allSkus;
   const needle = q?.trim().toUpperCase() ?? "";
   if (needle !== "") {
     skus = skus.filter(
@@ -325,7 +310,7 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
       closedByName: audit.closedBy?.name ?? null,
     },
     stats: {
-      skus: skuMap.size,
+      skus: allSkus.length,
       pieces: lines.reduce((s, l) => s + l.qty, 0),
       lines: lines.length,
       countersActive: progress.size,
@@ -416,25 +401,17 @@ export async function getRegisterRows(auditId: number): Promise<StockAuditRegist
   const lines = await prisma.stockAuditLine.findMany({
     where: { auditId, isRemoved: false },
     orderBy: { createdAt: "asc" },
-    select: { material: true, skuDescription: true, skuPack: true, qty: true },
+    select: { material: true, inCatalog: true, skuDescription: true, skuPack: true, qty: true, condition: true },
   });
-  const map = new Map<string, StockAuditRegisterRow>();
-  for (const l of lines) {
-    const row = map.get(l.material);
-    if (!row) {
-      map.set(l.material, {
-        material: l.material,
-        description: l.skuDescription,
-        pack: l.skuPack,
-        qty: l.qty,
-        lines: 1,
-      });
-    } else {
-      row.qty += l.qty;
-      row.lines += 1;
-      if (l.skuDescription !== null) row.description = l.skuDescription;
-      if (l.skuPack !== null) row.pack = l.skuPack;
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => a.material.localeCompare(b.material));
+  // The SAME per-SKU sums as the desk summary (summary.ts) — never re-added here.
+  return summariseBySku(lines).map((r) => ({
+    material: r.material,
+    description: r.description,
+    pack: r.pack,
+    qty: r.qty,
+    lines: r.lines,
+    soundQty: r.soundQty,
+    leakyQty: r.leakyQty,
+    damagedQty: r.damagedQty,
+  }));
 }

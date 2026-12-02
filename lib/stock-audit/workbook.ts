@@ -1,7 +1,10 @@
 // lib/stock-audit/workbook.ts
 //
 // The .xlsx behind the stock audit desk's Export: one row per SKU — SKU,
-// Description, Pack, Total pcs, Lines. Read by
+// Description, Pack, Total pcs, Lines, then (v27.82, appended so the first
+// five never move) Sound pcs, Leaky pcs, Damaged pcs as NUMBER cells. Total
+// pcs stays the full count; NULL-condition lines (pre-v27.82) are in Total
+// only, so the three can sum to less (lib/stock-audit/summary.ts). Read by
 // app/api/stock-audit/audits/[id]/export/route.ts and nothing else.
 //
 // ═══════════════════════════════════════════════════════════════════════════
@@ -34,6 +37,10 @@ export interface StockAuditRegisterRow {
   /** Sum of the live lines' qty (always pieces) — the "Total pcs" column. */
   qty: number;
   lines: number;
+  /** v27.82 — pieces per condition (NULL-condition lines are in qty only). */
+  soundQty: number;
+  leakyQty: number;
+  damagedQty: number;
 }
 
 const COLUMNS: { header: string; width: number }[] = [
@@ -42,6 +49,10 @@ const COLUMNS: { header: string; width: number }[] = [
   { header: "Pack", width: 10 },
   { header: "Total pcs", width: 12 },
   { header: "Lines", width: 8 },
+  // v27.82 — appended; the five above keep their places.
+  { header: "Sound pcs", width: 11 },
+  { header: "Leaky pcs", width: 11 },
+  { header: "Damaged pcs", width: 13 },
 ];
 
 const SHEET_NAME = "Stock count";
@@ -58,7 +69,7 @@ export function buildStockAuditWorkbook(rows: readonly StockAuditRegisterRow[]):
   for (const r of rows) {
     // material is a JS string, so aoa_to_sheet writes a TEXT cell — a
     // digits-only code keeps its leading zero (01033071). Never Number() it.
-    sheet.push([r.material, r.description, r.pack, r.qty, r.lines]);
+    sheet.push([r.material, r.description, r.pack, r.qty, r.lines, r.soundQty, r.leakyQty, r.damagedQty]);
   }
   const ws = XLSX.utils.aoa_to_sheet(sheet);
   ws["!cols"] = COLUMNS.map((c) => ({ wch: c.width }));
