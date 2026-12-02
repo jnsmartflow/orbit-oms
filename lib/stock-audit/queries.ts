@@ -28,15 +28,18 @@ import { STOCK_AUDIT_STATUS, type StockAuditStatus } from "./status";
 import { TAGGED_CODE } from "./sku-search";
 import { isStockCondition } from "./line-fields";
 import { summariseBySku } from "./summary";
+import { clockAheadMinutes, compareSeq, sequence } from "./sequence";
 // 🔴 `import type` — load-bearing (the lib/ci/queries.ts rule). A plain import
 // would pull the `xlsx` bundle into every stock-audit route's module graph.
-import type { StockAuditRegisterRow } from "./workbook";
+import type { StockAuditLineRow, StockAuditRegisterRow } from "./workbook";
 import type {
   AuditDetail,
   AuditListItem,
   AuditMarker,
   CountLine,
   CounterProgress,
+  CounterSeqRow,
+  CounterSequence,
   MyAudit,
   SkuLedger,
   SkuSummaryRow,
@@ -91,6 +94,7 @@ const LINE_SELECT = {
   expiryYear: true,
   createdAt: true,
   updatedAt: true,
+  isRemoved: true,
 } as const;
 
 type LineRow = {
@@ -110,6 +114,7 @@ type LineRow = {
   expiryYear: number | null;
   createdAt: Date;
   updatedAt: Date;
+  isRemoved: boolean;
 };
 
 /** The five v27.82 label fields, row → wire. A stored condition outside the
@@ -144,6 +149,7 @@ export function toCountLine(r: LineRow): CountLine {
     ...labelFields(r),
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
+    isRemoved: r.isRemoved,
   };
 }
 
@@ -173,10 +179,14 @@ export async function getOpenAudit(userId: number): Promise<MyAudit | null> {
   };
 }
 
-/** MY live lines in one audit, newest first. */
-export async function getMyLines(auditId: number, userId: number): Promise<CountLine[]> {
+/** MY live lines in one audit, newest first. `withRemoved` (count sequence,
+ *  2026-12-02) adds my REMOVED lines, flagged isRemoved, so the phone can show
+ *  them greyed in their place and number around them. Only the phone's
+ *  Submitted tab asks for it (?withRemoved=1); an older phone tab that does
+ *  not ask still gets live lines only, so it can never offer Edit on one. */
+export async function getMyLines(auditId: number, userId: number, withRemoved = false): Promise<CountLine[]> {
   const rows = await prisma.stockAuditLine.findMany({
-    where: { auditId, countedById: userId, isRemoved: false },
+    where: { auditId, countedById: userId, ...(withRemoved ? {} : { isRemoved: false }) },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: LINE_SELECT,
   });
@@ -253,6 +263,8 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
       qty: true,
       condition: true,
       countedById: true,
+      id: true,
+      countedAt: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -272,14 +284,24 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
   }
 
   // Progress — one row per person with live lines (open counting: no list).
+  // First entry + the clock flag come from sequence.ts (the one owner of the
+  // order); the lines it needs are collected per person here.
   const progress = new Map<number, CounterProgress>();
   const lastAt = new Map<number, number>();
+  const seqItems = new Map<number, { id: number; countedAt: string | null; createdAt: string; isRemoved: boolean }[]>();
   for (const l of lines) {
     let p = progress.get(l.countedById);
     if (!p) {
-      p = { userId: l.countedById, name: "", lines: 0, pieces: 0, lastEntryAt: null };
+      p = { userId: l.countedById, name: "", lines: 0, pieces: 0, lastEntryAt: null, firstEntryAt: null, clockAheadMin: null };
       progress.set(l.countedById, p);
+      seqItems.set(l.countedById, []);
     }
+    seqItems.get(l.countedById)?.push({
+      id: l.id,
+      countedAt: l.countedAt ? l.countedAt.toISOString() : null,
+      createdAt: l.createdAt.toISOString(),
+      isRemoved: false,
+    });
     p.lines += 1;
     p.pieces += l.qty;
     const t = Math.max(l.createdAt.getTime(), l.updatedAt.getTime());
@@ -296,6 +318,12 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
   for (const [uid, t] of Array.from(lastAt)) {
     const p = progress.get(uid);
     if (p) p.lastEntryAt = new Date(t).toISOString();
+  }
+  for (const [uid, items] of Array.from(seqItems)) {
+    const p = progress.get(uid);
+    if (!p) continue;
+    p.firstEntryAt = sequence(items)[0]?.at ?? null;
+    p.clockAheadMin = clockAheadMinutes(items);
   }
   const progressRows = Array.from(progress.values()).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -320,7 +348,9 @@ export async function getAuditDetail(auditId: number, q: string | null): Promise
   };
 }
 
-/** Every live line of one SKU in one audit, oldest first, with who counted it. */
+/** Every live line of one SKU in one audit, IN COUNT ORDER (sequence.ts —
+ *  countedAt, else createdAt, then id; was createdAt until 2026-12-02), with
+ *  who counted it. */
 export async function getSkuLedger(auditId: number, material: string): Promise<SkuLedger> {
   const rows = await prisma.stockAuditLine.findMany({
     where: { auditId, material, isRemoved: false },
@@ -343,6 +373,12 @@ export async function getSkuLedger(auditId: number, material: string): Promise<S
       updatedAt: true,
     },
   });
+  rows.sort((a, b) =>
+    compareSeq(
+      { id: a.id, countedAt: a.countedAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(), isRemoved: false },
+      { id: b.id, countedAt: b.countedAt?.toISOString() ?? null, createdAt: b.createdAt.toISOString(), isRemoved: false },
+    ),
+  );
   let description: string | null = null;
   let pack: string | null = null;
   let inCatalog = false;
@@ -413,5 +449,104 @@ export async function getRegisterRows(auditId: number): Promise<StockAuditRegist
     soundQty: r.soundQty,
     leakyQty: r.leakyQty,
     damagedQty: r.damagedQty,
+  }));
+}
+
+// ── Count sequence (2026-12-02) ──────────────────────────────────────────────
+
+/**
+ * One counter's whole sequence in one audit — REMOVED lines included (greyed,
+ * no number), ordered and numbered by lib/stock-audit/sequence.ts. null when
+ * the user does not exist. Totals (lines, pieces, first / last) are LIVE only.
+ */
+export async function getCounterSequence(auditId: number, userId: number): Promise<CounterSequence | null> {
+  const audit = await prisma.stockAudit.findUnique({ where: { id: auditId }, select: { id: true, auditNumber: true } });
+  if (!audit) return null;
+  const user = await prisma.users.findUnique({ where: { id: userId }, select: { id: true, name: true } });
+  if (!user) return null;
+  const lines = await prisma.stockAuditLine.findMany({
+    where: { auditId, countedById: userId },
+    select: {
+      id: true,
+      material: true,
+      skuDescription: true,
+      skuPack: true,
+      inCatalog: true,
+      qty: true,
+      condition: true,
+      mfgMonth: true,
+      mfgYear: true,
+      expiryMonth: true,
+      expiryYear: true,
+      countedAt: true,
+      createdAt: true,
+      isRemoved: true,
+    },
+  });
+  const items = lines.map((l) => ({
+    ...l,
+    countedAt: l.countedAt ? l.countedAt.toISOString() : null,
+    createdAt: l.createdAt.toISOString(),
+  }));
+  const ordered = sequence(items);
+  const rows: CounterSeqRow[] = ordered.map((s) => ({
+    lineId: s.item.id,
+    seq: s.seq,
+    isRemoved: s.item.isRemoved,
+    material: s.item.material,
+    description: s.item.skuDescription,
+    pack: s.item.skuPack,
+    inCatalog: s.item.inCatalog,
+    qty: s.item.qty,
+    ...labelFields(s.item),
+    at: s.at ?? s.item.createdAt,
+    atFallback: s.atFallback,
+  }));
+  const live = rows.filter((r) => !r.isRemoved);
+  return {
+    auditId: audit.id,
+    auditNumber: audit.auditNumber,
+    userId: user.id,
+    name: user.name,
+    lines: live.length,
+    pieces: live.reduce((n, r) => n + r.qty, 0),
+    firstAt: live[0]?.at ?? null,
+    lastAt: live[live.length - 1]?.at ?? null,
+    clockAheadMin: clockAheadMinutes(items),
+    rows,
+  };
+}
+
+/** The XLS "Lines" sheet: one row per LIVE line with who counted it. The
+ *  sort (SKU, mfg, counted at) is the workbook's, so it is tested there. */
+export async function getLineRows(auditId: number): Promise<StockAuditLineRow[]> {
+  const lines = await prisma.stockAuditLine.findMany({
+    where: { auditId, isRemoved: false },
+    select: {
+      id: true,
+      material: true,
+      skuDescription: true,
+      skuPack: true,
+      qty: true,
+      condition: true,
+      mfgMonth: true,
+      mfgYear: true,
+      expiryMonth: true,
+      expiryYear: true,
+      countedAt: true,
+      createdAt: true,
+      countedBy: { select: { name: true } },
+    },
+  });
+  return lines.map((l) => ({
+    id: l.id,
+    material: l.material,
+    description: l.skuDescription,
+    pack: l.skuPack,
+    qty: l.qty,
+    ...labelFields(l),
+    countedByName: l.countedBy.name,
+    countedAt: l.countedAt ? l.countedAt.toISOString() : null,
+    createdAt: l.createdAt.toISOString(),
   }));
 }

@@ -23,6 +23,18 @@
 //
 // BLIND: these are the session user's own entries only (the API never returns
 // anyone else's).
+//
+// COUNT SEQUENCE (2026-12-02): every entry of THIS audit carries its "#n" —
+// lib/stock-audit/sequence.ts numberMyEntries over my server lines (removed
+// ones included, from GET my-lines ?withRemoved=1) + my queued entries the
+// server does not hold yet (their countedAt). The desk numbers the same lines
+// with the same file, so the two agree; a queued entry gets its number at once
+// and keeps it after it is sent. Works offline (the cached copy + the queue).
+// The list itself stays newest first. A REMOVED line is shown greyed and
+// struck through with "Removed" in place of a number, and cannot be edited.
+// A queued entry removed before it was ever sent is gone from the queue, so it
+// is not shown (the server never had it). Older audits' unsent entries are
+// not numbered — they belong to a different audit's sequence.
 
 import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
@@ -30,6 +42,7 @@ import { MOBILE_NAV_CLEARANCE } from "@/components/shared/mobile-shell";
 import { cn } from "@/lib/utils";
 import type { CountLine } from "@/lib/stock-audit/types";
 import { isExpired, labelOf } from "@/lib/stock-audit/line-fields";
+import { numberMyEntries } from "@/lib/stock-audit/sequence";
 import { fmtPcs, fmtTime } from "./count-api";
 import type { OlderQueue, ShownEntry } from "./use-count-queue";
 
@@ -61,6 +74,11 @@ type Confirm =
   | { kind: "queued"; auditId: number; entry: ShownEntry };
 
 const PILL = "inline-flex flex-none items-center rounded-full px-2 py-0.5 text-[11.5px] font-semibold";
+
+/** "#238" — the entry's place in my count sequence (lib/stock-audit/sequence.ts). */
+function SeqTag({ n }: { n: number }): React.JSX.Element {
+  return <span className="mr-1.5 font-mono text-[12.5px] font-semibold text-ink-400">#{n}</span>;
+}
 
 const CONDITION_TEXT = { sound: "Sound", leaky: "Leaky", damaged: "Damaged" } as const;
 
@@ -154,6 +172,18 @@ export function CountSubmitted({
   const unsent = queued.filter((e) => !serverIds.has(e.clientId));
   const nothing = unsent.length === 0 && lines !== null && lines.length === 0;
 
+  // #n per entry of THIS audit — the desk's numbering (sequence.ts).
+  const seqOf = numberMyEntries(
+    (lines ?? []).map((l) => ({
+      id: l.id,
+      countedAt: l.countedAt,
+      createdAt: l.createdAt,
+      isRemoved: l.isRemoved,
+      clientId: l.clientId,
+    })),
+    unsent.map((e) => ({ clientId: e.clientId, countedAt: e.countedAt })),
+  );
+
   function tapPill(aId: number, e: ShownEntry): void {
     if (e.shownState !== "failed" || e.fail?.kind === "closed") return;
     if (e.fail?.kind === "confirm") setNic({ auditId: aId, entry: e });
@@ -165,10 +195,13 @@ export function CountSubmitted({
     const sending = e.shownState === "sending";
     const closed = e.fail?.kind === "closed";
     const tappable = e.shownState === "failed" && !closed;
+    // Only THIS audit's entries are numbered (an older audit is another sequence).
+    const seq = aId === auditId ? seqOf.get(`q${e.clientId}`) : undefined;
     return (
       <li key={e.clientId} className="flex items-center justify-between gap-2.5 border-b border-ink-100 py-3.5">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold tabular-nums text-ink-900">
+            {typeof seq === "number" && <SeqTag n={seq} />}
             {e.material} · {fmtPcs(e.qty)} pcs
           </div>
           <div className="truncate text-[12.5px] text-ink-500">
@@ -237,10 +270,32 @@ export function CountSubmitted({
 
       {lines !== null && lines.length > 0 && (
         <ul>
-          {lines.map((l) => (
+          {lines.map((l) => {
+            const seq = seqOf.get(`l${l.id}`);
+            // A removed line: greyed, struck through, "Removed" for a number, no edit.
+            if (l.isRemoved) {
+              return (
+                <li key={l.id} className="flex items-center justify-between gap-2.5 border-b border-ink-100 py-3.5 opacity-60">
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-semibold tabular-nums text-ink-400 line-through">
+                      {l.material} · {fmtPcs(l.qty)} pcs
+                    </div>
+                    <div className="truncate text-[12.5px] text-ink-400 line-through">
+                      {l.inCatalog ? `${l.skuDescription ?? ""}${l.skuPack ? ` · ${l.skuPack}` : ""}` : "Not in catalog"}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2">
+                      <span className="text-[12px] tabular-nums text-ink-400">{fmtTime(l.countedAt ?? l.createdAt)}</span>
+                      <span className={cn(PILL, "bg-ink-50 text-ink-500")}>Removed</span>
+                    </div>
+                  </div>
+                </li>
+              );
+            }
+            return (
             <li key={l.id} className="flex items-center justify-between gap-2.5 border-b border-ink-100 py-3.5">
               <div className="min-w-0">
                 <div className="text-[15px] font-semibold tabular-nums text-ink-900">
+                  {typeof seq === "number" && <SeqTag n={seq} />}
                   {l.material} · {fmtPcs(l.qty)} pcs
                 </div>
                 <div className="truncate text-[12.5px] text-ink-500">
@@ -263,7 +318,8 @@ export function CountSubmitted({
                 </div>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 

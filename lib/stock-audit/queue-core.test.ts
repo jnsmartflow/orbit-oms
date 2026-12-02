@@ -15,6 +15,7 @@ import {
   enqueue,
   isQueueDoc,
   makeEntry,
+  normaliseSentLines,
   markSending,
   nextToSend,
   removeEntry,
@@ -46,7 +47,7 @@ function doc(...ns: [number, number][]): QueueDoc {
   return d;
 }
 
-function line(id: number, clientId: string | null): CountLine {
+function line(id: number, clientId: string | null, isRemoved = false): CountLine {
   return {
     id,
     auditId: 7,
@@ -64,6 +65,7 @@ function line(id: number, clientId: string | null): CountLine {
     expiryYear: null,
     createdAt: "2026-11-04T09:00:00.000Z",
     updatedAt: "2026-11-04T09:00:00.000Z",
+    isRemoved,
   };
 }
 
@@ -188,6 +190,32 @@ test("submittedCount: server lines + queued entries the server does not hold", (
   const d = doc([1, 1], [2, 2]);
   assert.equal(submittedCount(d.entries, null), 2);
   assert.equal(submittedCount(d.entries, [line(10, null), line(11, ID(1))]), 3);
+});
+
+test("submittedCount: a REMOVED line is not counted, but still marks its queued entry as held", () => {
+  const d = doc([1, 1], [2, 2]);
+  // line 11 holds ID(1) and was removed: ID(1) is not counted twice, line 11 not at all.
+  assert.equal(submittedCount(d.entries, [line(10, null), line(11, ID(1), true)]), 2);
+});
+
+test("normaliseSentLines: an OLD stored copy without isRemoved / labels / clientId still loads", () => {
+  const old = [{ id: 5, auditId: 7, material: "X1", inCatalog: true, skuDescription: "d", skuPack: "1L", qty: 3, createdAt: "2026-11-01T09:00:00.000Z", updatedAt: "2026-11-01T09:00:00.000Z" }];
+  const out = normaliseSentLines(old);
+  assert.ok(out);
+  assert.equal(out?.length, 1);
+  assert.equal(out?.[0].isRemoved, false);
+  assert.equal(out?.[0].clientId, null);
+  assert.equal(out?.[0].countedAt, null);
+  assert.equal(out?.[0].condition, null);
+  assert.equal(out?.[0].mfgMonth, null);
+});
+
+test("normaliseSentLines: keeps isRemoved true; drops malformed rows; non-array → null", () => {
+  const out = normaliseSentLines([{ ...line(1, ID(1)), isRemoved: true }, { nope: 1 }, null, "x"]);
+  assert.equal(out?.length, 1);
+  assert.equal(out?.[0].isRemoved, true);
+  assert.equal(normaliseSentLines({}), null);
+  assert.equal(normaliseSentLines(null), null);
 });
 
 test("backoff 3 → 6 → 12 → 24 → 48 → 60 s cap, ±20%", () => {

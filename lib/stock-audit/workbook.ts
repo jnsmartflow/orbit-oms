@@ -7,6 +7,13 @@
 // only, so the three can sum to less (lib/stock-audit/summary.ts). Read by
 // app/api/stock-audit/audits/[id]/export/route.ts and nothing else.
 //
+// SHEET 2 "Lines" (count sequence, 2026-12-02): one row per LIVE line —
+// SKU · Description · Pack · Qty · Condition · Mfg · Expiry · Counted by ·
+// Counted at. Sorted SKU, then mfg (year + month ASC, blank last), then counted
+// at (lib/stock-audit/sequence.ts compareSeq — countedAt, else createdAt, then
+// id). A blank is an EMPTY cell (null in the array → no cell). No sequence
+// number here, by the owner's spec. Sheet 1 is untouched by it.
+//
 // ═══════════════════════════════════════════════════════════════════════════
 // 🔴 SERVER-ONLY, AND THAT IS STRUCTURAL — NOT A STYLE PREFERENCE.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -27,6 +34,7 @@
 // row id; CORE §13, the id-space landmine.)
 
 import * as XLSX from "xlsx";
+import { compareSeq } from "./sequence";
 
 /** One SKU as the export needs it — produced by getRegisterRows (queries.ts).
  *  Not in types.ts: it never crosses the wire as JSON. */
@@ -57,6 +65,77 @@ const COLUMNS: { header: string; width: number }[] = [
 
 const SHEET_NAME = "Stock count";
 
+/** One live line for the "Lines" sheet — produced by getLineRows (queries.ts). */
+export interface StockAuditLineRow {
+  id: number;
+  material: string;
+  description: string | null;
+  pack: string | null;
+  qty: number;
+  condition: "sound" | "leaky" | "damaged" | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
+  countedByName: string;
+  /** ISO; null on lines saved before v27.80 (createdAt stands in). */
+  countedAt: string | null;
+  createdAt: string;
+}
+
+const LINE_COLUMNS: { header: string; width: number }[] = [
+  { header: "SKU", width: 14 },
+  { header: "Description", width: 44 },
+  { header: "Pack", width: 10 },
+  { header: "Qty", width: 8 },
+  { header: "Condition", width: 11 },
+  { header: "Mfg", width: 10 },
+  { header: "Expiry", width: 10 },
+  { header: "Counted by", width: 20 },
+  { header: "Counted at", width: 17 },
+];
+
+const LINE_SHEET_NAME = "Lines";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const CONDITION_TEXT = { sound: "Sound", leaky: "Leaky", damaged: "Damaged" } as const;
+
+function monthYear(m: number | null, y: number | null): string | null {
+  return m !== null && y !== null && m >= 1 && m <= 12 ? `${MONTHS[m - 1]} ${y}` : null;
+}
+
+/** "02.12.2026 09:05" in IST (24-hour). */
+export function fmtCountedAt(iso: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const get = (t: string): string => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("day")}.${get("month")}.${get("year")} ${get("hour")}:${get("minute")}`;
+}
+
+/** SKU, then mfg (year + month ASC, blank LAST), then count order. */
+export function sortLineRows(rows: readonly StockAuditLineRow[]): StockAuditLineRow[] {
+  const mfg = (r: StockAuditLineRow): number =>
+    r.mfgMonth !== null && r.mfgYear !== null ? r.mfgYear * 12 + r.mfgMonth : Number.POSITIVE_INFINITY;
+  return [...rows].sort((a, b) => {
+    const m = a.material.localeCompare(b.material);
+    if (m !== 0) return m;
+    const ma = mfg(a);
+    const mb = mfg(b);
+    if (ma !== mb) return ma < mb ? -1 : 1;
+    return compareSeq(
+      { id: a.id, countedAt: a.countedAt, createdAt: a.createdAt, isRemoved: false },
+      { id: b.id, countedAt: b.countedAt, createdAt: b.createdAt, isRemoved: false },
+    );
+  });
+}
+
 type Cell = string | number | null;
 
 /**
@@ -64,7 +143,10 @@ type Cell = string | number | null;
  * (the CI rule): "nothing counted yet" is an answer, and the file shape stays
  * the same either way.
  */
-export function buildStockAuditWorkbook(rows: readonly StockAuditRegisterRow[]): ArrayBuffer {
+export function buildStockAuditWorkbook(
+  rows: readonly StockAuditRegisterRow[],
+  lineRows: readonly StockAuditLineRow[] = [],
+): ArrayBuffer {
   const sheet: Cell[][] = [COLUMNS.map((c) => c.header)];
   for (const r of rows) {
     // material is a JS string, so aoa_to_sheet writes a TEXT cell — a
@@ -75,6 +157,25 @@ export function buildStockAuditWorkbook(rows: readonly StockAuditRegisterRow[]):
   ws["!cols"] = COLUMNS.map((c) => ({ wch: c.width }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, SHEET_NAME);
+
+  // Sheet 2 — one row per live line. null → no cell (an EMPTY cell, not "").
+  const lines: Cell[][] = [LINE_COLUMNS.map((c) => c.header)];
+  for (const r of sortLineRows(lineRows)) {
+    lines.push([
+      r.material, // text — leading zeros kept
+      r.description,
+      r.pack,
+      r.qty,
+      r.condition ? CONDITION_TEXT[r.condition] : null,
+      monthYear(r.mfgMonth, r.mfgYear),
+      monthYear(r.expiryMonth, r.expiryYear),
+      r.countedByName,
+      fmtCountedAt(r.countedAt ?? r.createdAt),
+    ]);
+  }
+  const ws2 = XLSX.utils.aoa_to_sheet(lines);
+  ws2["!cols"] = LINE_COLUMNS.map((c) => ({ wch: c.width }));
+  XLSX.utils.book_append_sheet(wb, ws2, LINE_SHEET_NAME);
   // `array`, not `buffer`: a plain ArrayBuffer IS a BodyInit; a Node Buffer is not.
   return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
 }

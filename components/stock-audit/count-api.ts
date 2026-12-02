@@ -104,7 +104,9 @@ export function fetchOpenAudit(): Promise<CountResult<{ audit: MyAudit | null }>
 export function fetchMyLines(
   auditId: number,
 ): Promise<CountResult<{ audit: { id: number; auditNumber: string; status: string }; lines: CountLine[] }>> {
-  return call(`/api/stock-count/audits/${auditId}/lines`);
+  // ?withRemoved=1 — my removed lines too (flagged isRemoved), so Submitted
+  // can show them greyed and number around them (count sequence, 2026-12-02).
+  return call(`/api/stock-count/audits/${auditId}/lines?withRemoved=1`);
 }
 
 /** The whole searchable SKU list — or "unchanged" when `have` is current. */

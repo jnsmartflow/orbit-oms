@@ -80,6 +80,10 @@ export interface CountLine {
   expiryYear: number | null;
   createdAt: string;
   updatedAt: string;
+  /** Count sequence (2026-12-02): true only on a removed line, which GET
+   *  my-lines returns when asked (?withRemoved=1) so the phone can show it
+   *  greyed in its place. Every other read returns live lines only. */
+  isRemoved: boolean;
 }
 
 // ── Manager (desk) ───────────────────────────────────────────────────────────
@@ -144,6 +148,49 @@ export interface CounterProgress {
   lines: number;
   pieces: number;
   lastEntryAt: string | null;
+  /** Count sequence — the earliest live line's time (countedAt, else createdAt). */
+  firstEntryAt: string | null;
+  /** lib/stock-audit/sequence.ts clockAheadMinutes: the phone clock ran this
+   *  many minutes AHEAD of the server on some line (> 5), else null. */
+  clockAheadMin: number | null;
+}
+
+/** One row of a counter's sequence (removed rows included, seq null). */
+export interface CounterSeqRow {
+  lineId: number;
+  /** #n among the counter's live lines; null = removed. */
+  seq: number | null;
+  isRemoved: boolean;
+  material: string;
+  description: string | null;
+  pack: string | null;
+  inCatalog: boolean;
+  qty: number;
+  condition: StockCondition | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
+  /** The time the order used: countedAt, else createdAt. */
+  at: string;
+  /** true when `at` is the createdAt fallback — show "≈". */
+  atFallback: boolean;
+}
+
+/** GET /api/stock-audit/audits/[id]/counter/[userId] — one counter's
+ *  sequence, ordered by lib/stock-audit/sequence.ts. */
+export interface CounterSequence {
+  auditId: number;
+  auditNumber: string;
+  userId: number;
+  name: string;
+  /** Live lines only. */
+  lines: number;
+  pieces: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  clockAheadMin: number | null;
+  rows: CounterSeqRow[];
 }
 
 /** GET /api/stock-audit/audits/[id]. */

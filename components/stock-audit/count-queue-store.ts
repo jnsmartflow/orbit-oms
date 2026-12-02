@@ -19,9 +19,8 @@
 // Entries leave the queue only when the server confirms them. Nothing here is
 // cleared on sign-out (a later sign-in as the same person resumes sending).
 
-import { isQueueDoc, reviveQueue, toStored, type QueueDoc } from "@/lib/stock-audit/queue-core";
+import { isQueueDoc, normaliseSentLines, reviveQueue, toStored, type QueueDoc } from "@/lib/stock-audit/queue-core";
 import type { CountLine, MyAudit } from "@/lib/stock-audit/types";
-import { labelOf } from "@/lib/stock-audit/line-fields";
 
 const QUEUE_PREFIX = "stock_count_queue_v1:";
 const AUDIT_PREFIX = "stock_count_audit_v1:";
@@ -149,14 +148,9 @@ export function writeCachedAudit(userId: number, audit: MyAudit | null): void {
 // ── The last GET of my lines (read-only, for offline display) ───────────────
 
 export function readSentLines(userId: number, auditId: number): CountLine[] | null {
-  const v = parse(getRaw(sentKey(userId, auditId)));
-  if (!Array.isArray(v)) return null;
-  return v.filter(
-    (l): l is CountLine =>
-      l !== null && typeof l === "object" && typeof (l as CountLine).id === "number" && typeof (l as CountLine).material === "string",
-  // v27.82 — a copy saved before v27.82 has no condition / mfg / expiry keys:
-  // labelOf reads them as empty (null), never an error.
-  ).map((l) => ({ ...l, clientId: l.clientId ?? null, countedAt: l.countedAt ?? null, ...labelOf(l) }));
+  // Old copies (no clientId / label fields / isRemoved) still load — the
+  // shape rules live in queue-core.ts normaliseSentLines (tested).
+  return normaliseSentLines(parse(getRaw(sentKey(userId, auditId))));
 }
 
 export function writeSentLines(userId: number, auditId: number, lines: CountLine[]): void {

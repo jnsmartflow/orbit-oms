@@ -13,8 +13,10 @@ export const dynamic = "force-dynamic";
 // Gate: stock_audit_count canView (open counting — no per-audit counter list).
 // Blind: only the session user's lines, never anyone else's or a total.
 
-/** GET — MY live lines, newest first. Works on a closed audit too (read-only). */
-export async function GET(_req: Request, { params }: { params: { id: string } }): Promise<NextResponse> {
+/** GET — MY live lines, newest first. Works on a closed audit too (read-only).
+ *  ?withRemoved=1 (count sequence, 2026-12-02) adds MY removed lines, flagged
+ *  isRemoved, for the phone's Submitted numbering. Without it: live only. */
+export async function GET(req: Request, { params }: { params: { id: string } }): Promise<NextResponse> {
   const gate = await stockCountGate();
   if (!gate.ok) return gate.response;
   const auditId = parseId(params.id);
@@ -23,7 +25,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const load = await loadAuditForCount(auditId, { requireOpen: false });
   if (!load.ok) return load.response;
 
-  const lines = await getMyLines(auditId, gate.userId);
+  const withRemoved = new URL(req.url).searchParams.get("withRemoved") === "1";
+  const lines = await getMyLines(auditId, gate.userId, withRemoved);
   return NextResponse.json({ audit: load.audit, lines }, { headers: { "Cache-Control": "no-store" } });
 }
 

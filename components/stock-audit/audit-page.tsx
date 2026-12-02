@@ -14,6 +14,12 @@
 //   main:   audit header + Close · four stat cards · SKU summary | Ledger |
 //           Progress.
 //
+// COUNT SEQUENCE (2026-12-02): a Progress row opens that counter's sequence
+// IN the Progress tab ("‹ All counters" goes back); a ledger entry's
+// "Before / after ›" opens a panel under the ledger, whose "Open full list ›"
+// jumps to the counter's sequence scrolled to that row. The order and numbers
+// are built on the server by lib/stock-audit/sequence.ts — none here.
+//
 // OPEN COUNTING (Smart Flow, 2026-11-02): no counter list. At most ONE audit
 // is open; everyone holding Stock count counts in it. "New audit" is one click
 // + a confirm, and is disabled while an audit is open (the server refuses with
@@ -41,7 +47,7 @@ import { UniversalHeader } from "@/components/universal-header";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePickingMarker } from "@/lib/hooks/use-picking-marker";
 import { cn } from "@/lib/utils";
-import type { AuditDetail, AuditListItem, SkuLedger } from "@/lib/stock-audit/types";
+import type { AuditDetail, AuditListItem, CounterSequence, SkuLedger } from "@/lib/stock-audit/types";
 import {
   closeAudit,
   createAudit,
@@ -49,11 +55,13 @@ import {
   exportUrl,
   fetchAuditDetail,
   fetchAudits,
+  fetchCounter,
   fetchLedger,
   fmtDateTime,
 } from "./audit-api";
 import { LedgerTable, NotInCatalogTag, ProgressTable, SkuSummaryTable } from "./audit-tables";
 import { fmtPcs } from "./count-api";
+import { BeforeAfterPanel, CounterSequenceView } from "./counter-sequence";
 
 const POLL_MS = 15_000;
 
@@ -86,6 +94,16 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
   const [closeError, setCloseError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Count sequence — the counter open in the Progress tab, and the ledger's
+  // Before / after panel. Each holds its own fetched sequence.
+  const [counterUserId, setCounterUserId] = useState<number | null>(null);
+  const [counterSeq, setCounterSeq] = useState<CounterSequence | null>(null);
+  const [counterError, setCounterError] = useState<string | null>(null);
+  const [counterQ, setCounterQ] = useState("");
+  const [focusLineId, setFocusLineId] = useState<number | null>(null);
+  const [ba, setBa] = useState<{ lineId: number; userId: number } | null>(null);
+  const [baSeq, setBaSeq] = useState<CounterSequence | null>(null);
+  const [baError, setBaError] = useState<string | null>(null);
 
   // ── Loads ──────────────────────────────────────────────────────────────────
   const loadAudits = useCallback(async (): Promise<AuditListItem[] | null> => {
@@ -120,6 +138,22 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
     }
   }, []);
 
+  const loadCounter = useCallback(
+    async (id: number, userId: number, into: "counter" | "ba"): Promise<void> => {
+      const r = await fetchCounter(id, userId);
+      const setSeq = into === "counter" ? setCounterSeq : setBaSeq;
+      const setErr = into === "counter" ? setCounterError : setBaError;
+      if (r.ok) {
+        setSeq(r.data);
+        setErr(null);
+      } else {
+        setSeq(null);
+        setErr(deskError(r.error));
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     void loadAudits();
   }, [loadAudits]);
@@ -138,6 +172,10 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
     setLedgerMaterial(null);
     setLedgerInput("");
     setTab("summary");
+    setCounterUserId(null);
+    setCounterSeq(null);
+    setFocusLineId(null);
+    setBa(null);
     void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
@@ -149,12 +187,35 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
     void loadLedger(selectedId, ledgerTarget);
   }, [tab, selectedId, ledgerTarget, loadLedger]);
 
+  // Another SKU in the ledger closes the Before / after panel.
+  useEffect(() => {
+    setBa(null);
+  }, [ledgerTarget]);
+
+  // The counter open in the Progress tab.
+  useEffect(() => {
+    if (tab !== "progress" || selectedId === null || counterUserId === null) return;
+    setCounterSeq(null);
+    setCounterError(null);
+    void loadCounter(selectedId, counterUserId, "counter");
+  }, [tab, selectedId, counterUserId, loadCounter]);
+
+  // The ledger's Before / after panel.
+  useEffect(() => {
+    if (selectedId === null || ba === null) return;
+    setBaSeq(null);
+    setBaError(null);
+    void loadCounter(selectedId, ba.userId, "ba");
+  }, [selectedId, ba, loadCounter]);
+
   const refreshAll = useCallback(async (): Promise<void> => {
     if (selectedId === null) return;
     await loadDetail(selectedId);
     if (tab === "ledger" && ledgerTarget !== null) await loadLedger(selectedId, ledgerTarget);
+    if (tab === "ledger" && ba !== null) await loadCounter(selectedId, ba.userId, "ba");
+    if (tab === "progress" && counterUserId !== null) await loadCounter(selectedId, counterUserId, "counter");
     await loadAudits();
-  }, [selectedId, tab, ledgerTarget, loadDetail, loadLedger, loadAudits]);
+  }, [selectedId, tab, ledgerTarget, ba, counterUserId, loadDetail, loadLedger, loadCounter, loadAudits]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
   async function onCreate(): Promise<void> {
@@ -192,6 +253,13 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
   function openLedger(material: string): void {
     setLedgerMaterial(material);
     setTab("ledger");
+  }
+
+  function openCounter(userId: number, lineId: number | null = null): void {
+    setCounterQ("");
+    setFocusLineId(lineId);
+    setCounterUserId(userId);
+    setTab("progress");
   }
 
   const audit = detail?.audit ?? null;
@@ -394,11 +462,45 @@ export function StockAuditPage({ canEdit, canExport }: { canEdit: boolean; canEx
                   </div>
                   {ledgerError && <p className="mb-2 text-[13px] text-danger-text">{ledgerError}</p>}
                   {ledgerTarget === null && <p className="text-[13px] text-ink-500">Nothing counted yet.</p>}
-                  {ledger && <LedgerTable ledger={ledger} />}
+                  {ledger && (
+                    <LedgerTable
+                      ledger={ledger}
+                      activeLineId={ba?.lineId ?? null}
+                      onBeforeAfter={(lineId, userId) => setBa({ lineId, userId })}
+                    />
+                  )}
+                  {ba && (
+                    <BeforeAfterPanel
+                      seq={baSeq}
+                      error={baError}
+                      lineId={ba.lineId}
+                      onOpenFull={() => openCounter(ba.userId, ba.lineId)}
+                      onClose={() => setBa(null)}
+                    />
+                  )}
                 </>
               )}
 
-              {tab === "progress" && <ProgressTable rows={detail.progress} />}
+              {tab === "progress" &&
+                (counterUserId === null ? (
+                  <>
+                    <p className="mb-3 text-[12px] text-ink-500">Click a counter to see everything they counted, in order.</p>
+                    <ProgressTable rows={detail.progress} onOpen={(uid) => openCounter(uid)} />
+                  </>
+                ) : (
+                  <CounterSequenceView
+                    seq={counterSeq}
+                    error={counterError}
+                    query={counterQ}
+                    onQuery={setCounterQ}
+                    focusLineId={focusLineId}
+                    onBack={() => {
+                      setCounterUserId(null);
+                      setCounterSeq(null);
+                      setFocusLineId(null);
+                    }}
+                  />
+                ))}
             </>
           )}
         </main>

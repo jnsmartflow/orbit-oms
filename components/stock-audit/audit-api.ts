@@ -2,7 +2,7 @@
 // and its plain-English errors. Client-only; reuses count-api.ts's fetch
 // wrapper (same { error, code } reading, same signed-out detection).
 
-import type { AuditDetail, AuditListResponse, SkuLedger } from "@/lib/stock-audit/types";
+import type { AuditDetail, AuditListResponse, CounterSequence, SkuLedger } from "@/lib/stock-audit/types";
 import { call, type CountError, type CountResult } from "./count-api";
 
 export function deskError(e: CountError): string {
@@ -38,6 +38,11 @@ export function fetchAuditDetail(id: number): Promise<CountResult<AuditDetail>> 
 
 export function fetchLedger(id: number, material: string): Promise<CountResult<SkuLedger>> {
   return call(`/api/stock-audit/audits/${id}/ledger?material=${encodeURIComponent(material)}`);
+}
+
+/** One counter's count sequence (lib/stock-audit/sequence.ts, built on the server). */
+export function fetchCounter(id: number, userId: number): Promise<CountResult<CounterSequence>> {
+  return call(`/api/stock-audit/audits/${id}/counter/${userId}`);
 }
 
 /** Start a new audit — no body (open counting: no counter list). 409

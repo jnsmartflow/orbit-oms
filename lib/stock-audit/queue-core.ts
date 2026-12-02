@@ -309,13 +309,40 @@ export function backoffMs(n: number, rand: () => number = Math.random): number {
 
 // ── Counting + the banner ───────────────────────────────────────────────────
 
-/** Submitted (n): server lines + queued entries the server does not hold yet. */
+/** Submitted (n): LIVE server lines + queued entries the server does not hold
+ *  yet. Removed lines (GET my-lines ?withRemoved=1) are not counted, but their
+ *  clientIds still mark a queued entry as already held. */
 export function submittedCount(entries: readonly QueuedEntry[], lines: readonly CountLine[] | null): number {
   const server = new Set<string>();
   for (const l of lines ?? []) if (l.clientId) server.add(l.clientId);
-  let n = lines?.length ?? 0;
+  let n = (lines ?? []).filter((l) => !l.isRemoved).length;
   for (const e of entries) if (!server.has(e.clientId)) n++;
   return n;
+}
+
+/**
+ * The phone's offline copy of its sent lines (count-queue-store
+ * readSentLines), read back from localStorage — untrusted. A copy saved by an
+ * older version lacks clientId / countedAt (pre-v27.80), the label fields
+ * (pre-v27.82) and isRemoved (pre count sequence): each reads as empty / false,
+ * so an old copy always still loads. Not an array → null.
+ */
+export function normaliseSentLines(v: unknown): CountLine[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: CountLine[] = [];
+  for (const l of v as unknown[]) {
+    if (l === null || typeof l !== "object") continue;
+    const o = l as CountLine;
+    if (typeof o.id !== "number" || typeof o.material !== "string") continue;
+    out.push({
+      ...o,
+      clientId: o.clientId ?? null,
+      countedAt: o.countedAt ?? null,
+      ...labelOf(o),
+      isRemoved: (o as { isRemoved?: unknown }).isRemoved === true,
+    });
+  }
+  return out;
 }
 
 export interface BannerInput {

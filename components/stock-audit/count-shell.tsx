@@ -607,7 +607,7 @@ function StockCountScreen({
                   tab === k ? "border-data-slate bg-ink-25 font-semibold text-ink-900" : "border-ink-100 text-ink-500",
                 )}
               >
-                {k === "count" ? "Count" : `Submitted (${lines?.length ?? "…"})`}
+                {k === "count" ? "Count" : `Submitted (${lines ? lines.filter((l) => !l.isRemoved).length : "…"})`}
               </button>
             ))}
           </div>
