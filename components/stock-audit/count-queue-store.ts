@@ -21,6 +21,7 @@
 
 import { isQueueDoc, reviveQueue, toStored, type QueueDoc } from "@/lib/stock-audit/queue-core";
 import type { CountLine, MyAudit } from "@/lib/stock-audit/types";
+import { labelOf } from "@/lib/stock-audit/line-fields";
 
 const QUEUE_PREFIX = "stock_count_queue_v1:";
 const AUDIT_PREFIX = "stock_count_audit_v1:";
@@ -153,7 +154,9 @@ export function readSentLines(userId: number, auditId: number): CountLine[] | nu
   return v.filter(
     (l): l is CountLine =>
       l !== null && typeof l === "object" && typeof (l as CountLine).id === "number" && typeof (l as CountLine).material === "string",
-  ).map((l) => ({ ...l, clientId: l.clientId ?? null, countedAt: l.countedAt ?? null }));
+  // v27.82 — a copy saved before v27.82 has no condition / mfg / expiry keys:
+  // labelOf reads them as empty (null), never an error.
+  ).map((l) => ({ ...l, clientId: l.clientId ?? null, countedAt: l.countedAt ?? null, ...labelOf(l) }));
 }
 
 export function writeSentLines(userId: number, auditId: number, lines: CountLine[]): void {

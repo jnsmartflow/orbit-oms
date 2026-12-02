@@ -44,6 +44,7 @@ import {
   type QueuedEntry,
 } from "@/lib/stock-audit/queue-core";
 import type { CountLine } from "@/lib/stock-audit/types";
+import type { LabelValues } from "@/lib/stock-audit/line-fields";
 import { createLine } from "./count-api";
 import {
   isMyQueueKey,
@@ -64,6 +65,8 @@ export interface EnqueueInput {
   inCatalog: boolean;
   skuDescription: string | null;
   skuPack: string | null;
+  /** v27.82 — condition, mfg, expiry. */
+  label: LabelValues;
 }
 
 /** An entry as the screen shows it — "sending" is the live in-flight one. */
@@ -101,7 +104,7 @@ export interface CountQueue {
   persistent: boolean;
   /** Save a new count on the phone. false = storage refused it (save online). */
   enqueue: (input: EnqueueInput) => boolean;
-  edit: (auditId: number, clientId: string, qty: number) => void;
+  edit: (auditId: number, clientId: string, qty: number, label: LabelValues) => void;
   remove: (auditId: number, clientId: string) => void;
   retry: (auditId: number, clientId: string, asNotInCatalog?: boolean) => void;
   /** After GET lines: drop queued entries the server already holds. */
@@ -226,6 +229,13 @@ export function useCountQueue({ userId, audit, onSent, onDrained, onAuditClosed,
           clientId: e0.clientId,
           userId,
           countedAt: e0.countedAt,
+          // v27.82 — the whole label (a create). A pre-v27.82 entry carries
+          // nulls here (reviveQueue), which the server stores as NULL.
+          condition: e0.condition,
+          mfgMonth: e0.mfgMonth,
+          mfgYear: e0.mfgYear,
+          expiryMonth: e0.expiryMonth,
+          expiryYear: e0.expiryYear,
         });
         const outcome = classifySend(r.ok ? { ok: true } : { ok: false, code: r.error.code, message: r.error.message });
         update(d0.auditId, d0.auditNumber, (d) => applyOutcome(d, e0.clientId, outcome));
@@ -341,8 +351,8 @@ export function useCountQueue({ userId, audit, onSent, onDrained, onAuditClosed,
   );
 
   const edit = useCallback(
-    (id: number, clientId: string, qty: number): void => {
-      update(id, numberOf(id), (d) => editEntry(d, clientId, qty));
+    (id: number, clientId: string, qty: number, label: LabelValues): void => {
+      update(id, numberOf(id), (d) => editEntry(d, clientId, qty, label));
       kick();
     },
     [update, numberOf, kick],

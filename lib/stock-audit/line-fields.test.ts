@@ -10,7 +10,17 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { istMonthIndex, parseLineFields, type LineFields } from "./line-fields";
+import {
+  EMPTY_LABEL,
+  isExpired,
+  istMonthIndex,
+  labelDiff,
+  labelOf,
+  maxMfgMonth,
+  parseLineFields,
+  pickerYears,
+  type LineFields,
+} from "./line-fields";
 
 // 2026-12-02 10:00 IST → the current IST month is Dec 2026.
 const NOW = new Date("2026-12-02T04:30:00Z");
@@ -147,4 +157,47 @@ test("patch: a body sending only mfg is checked against the STORED expiry", () =
 test("patch: clearing mfg removes the comparison; qty-only edit is not re-checked into failure", () => {
   ok(parseLineFields({ mfgMonth: null, mfgYear: null, expiryMonth: 1, expiryYear: 2020 }, "patch", NOW, STORED));
   ok(parseLineFields({ qty: "3" }, "patch", NOW, STORED));
+});
+
+// ── Phone helpers ───────────────────────────────────────────────────────────
+
+test("labelOf: an old line with none of the keys reads as empty", () => {
+  assert.deepEqual(labelOf({ id: 1, material: "X", qty: 3 }), EMPTY_LABEL);
+  assert.deepEqual(labelOf(null), EMPTY_LABEL);
+  assert.deepEqual(labelOf({ condition: "bogus", mfgMonth: 13, mfgYear: "2026" }), EMPTY_LABEL);
+  assert.deepEqual(labelOf(FULL), FULL);
+  // half a pair reads as empty (the server would refuse it on every send)
+  assert.deepEqual(labelOf({ mfgMonth: 13, mfgYear: 2026 }), EMPTY_LABEL);
+  assert.deepEqual(labelOf({ expiryYear: 2028 }), EMPTY_LABEL);
+});
+
+test("labelDiff: only changed keys; a pair travels whole; clearing sends null", () => {
+  const before = labelOf(FULL);
+  assert.deepEqual(labelDiff(before, before), {});
+  assert.deepEqual(labelDiff(before, { ...before, condition: "sound" }), { condition: "sound" });
+  assert.deepEqual(labelDiff(before, { ...before, mfgMonth: 7 }), { mfgMonth: 7, mfgYear: 2026 });
+  assert.deepEqual(labelDiff(before, { ...before, expiryMonth: null, expiryYear: null }), { expiryMonth: null, expiryYear: null });
+});
+
+test("pickerYears: mfg = IST year −5…year; expiry = −5…+5", () => {
+  assert.deepEqual(pickerYears("mfg", NOW), [2021, 2022, 2023, 2024, 2025, 2026]);
+  assert.deepEqual(pickerYears("expiry", NOW), [2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031]);
+  // 31 Dec 20:00 UTC is already 1 Jan 2027 in IST
+  assert.equal(pickerYears("mfg", new Date("2026-12-31T20:00:00Z")).at(-1), 2027);
+  // every offered year passes the server's range
+  for (const y of pickerYears("expiry", NOW)) ok(parseLineFields({ expiryMonth: 1, expiryYear: y }, "create", NOW));
+});
+
+test("maxMfgMonth: current IST month in the current year, else 12", () => {
+  assert.equal(maxMfgMonth(2026, NOW), 12);
+  assert.equal(maxMfgMonth(2026, new Date("2026-07-10T00:00:00Z")), 7);
+  assert.equal(maxMfgMonth(2025, new Date("2026-07-10T00:00:00Z")), 12);
+  assert.equal(maxMfgMonth(null, new Date("2026-07-10T00:00:00Z")), 12);
+});
+
+test("isExpired: before the current IST month only", () => {
+  assert.equal(isExpired(11, 2026, NOW), true);
+  assert.equal(isExpired(12, 2026, NOW), false); // this month — not yet
+  assert.equal(isExpired(1, 2027, NOW), false);
+  assert.equal(isExpired(null, null, NOW), false);
 });

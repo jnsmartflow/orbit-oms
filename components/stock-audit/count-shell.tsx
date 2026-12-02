@@ -57,6 +57,7 @@ import type { CountLine, MyAudit } from "@/lib/stock-audit/types";
 import { validateQty } from "@/lib/stock-audit/calc";
 import { newClientId } from "@/lib/stock-audit/client-id";
 import { submittedCount } from "@/lib/stock-audit/queue-core";
+import { EMPTY_LABEL, labelDiff, labelOf, type LabelValues } from "@/lib/stock-audit/line-fields";
 import {
   createLine,
   fetchMyLines,
@@ -366,14 +367,15 @@ function StockCountScreen({
     setResetKey((k) => k + 1);
   }
 
-  async function save(qty: string): Promise<void> {
+  async function save(qty: string, label: LabelValues): Promise<void> {
     if (!audit || calc === null) return;
     const v = validateQty(qty);
     if (!v.ok) return; // the entry box only enables Submit for a good qty
 
     // An entry still on the phone: rewrite its copy (same clientId), no network.
+    // It is still a create when sent, so the WHOLE label is kept with it.
     if (calc.kind === "editQueued") {
-      queue.edit(calc.auditId, calc.entry.clientId, v.qty);
+      queue.edit(calc.auditId, calc.entry.clientId, v.qty, label);
       finishSave(`Updated ${calc.entry.material} · ${fmtPcs(v.qty)} pcs`, "submitted");
       return;
     }
@@ -387,6 +389,7 @@ function StockCountScreen({
         inCatalog: sku.inCatalog,
         skuDescription: sku.description,
         skuPack: sku.pack,
+        label,
       });
       if (queued) {
         setOnlineOnlyNote(null);
@@ -405,6 +408,10 @@ function StockCountScreen({
       material,
       qty,
       ...(inCatalog ? {} : { notInCatalog: true }),
+      // v27.82 — a new line sends the whole label; an EDIT sends only what
+      // changed (absent = keep on the server, null = clear; labelDiff keeps
+      // a month and its year together).
+      ...(calc.kind === "new" ? label : labelDiff(labelOf(calc.line), label)),
     };
     setBusy(true);
     setSaveError(null);
@@ -493,7 +500,15 @@ function StockCountScreen({
         submitLabel={calc.kind === "new" ? "Submit" : "Update"}
         busy={busy}
         error={saveError}
-        onSubmit={(qty) => void save(qty)}
+        initialLabel={
+          calc.kind === "new"
+            ? { ...EMPTY_LABEL, condition: "sound" }
+            : calc.kind === "edit"
+              ? labelOf(calc.line)
+              : labelOf(calc.entry)
+        }
+        requireCondition={calc.kind === "new"}
+        onSubmit={(qty, label) => void save(qty, label)}
         onCancel={() => {
           const wasEdit = calc.kind !== "new";
           setCalc(null);

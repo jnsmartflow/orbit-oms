@@ -29,6 +29,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { MOBILE_NAV_CLEARANCE } from "@/components/shared/mobile-shell";
 import { cn } from "@/lib/utils";
 import type { CountLine } from "@/lib/stock-audit/types";
+import { isExpired, labelOf } from "@/lib/stock-audit/line-fields";
 import { fmtPcs, fmtTime } from "./count-api";
 import type { OlderQueue, ShownEntry } from "./use-count-queue";
 
@@ -60,6 +61,37 @@ type Confirm =
   | { kind: "queued"; auditId: number; entry: ShownEntry };
 
 const PILL = "inline-flex flex-none items-center rounded-full px-2 py-0.5 text-[11.5px] font-semibold";
+
+const CONDITION_TEXT = { sound: "Sound", leaky: "Leaky", damaged: "Damaged" } as const;
+
+function mmYyyy(m: number, y: number): string {
+  return `${String(m).padStart(2, "0")}/${y}`;
+}
+
+/**
+ * v27.82 — condition · Mfg · Exp under a row, plus a red "Expired" tag when
+ * the expiry month is before the current IST month. labelOf reads a line or
+ * entry saved before v27.82 (no such keys) as empty, so an old row simply
+ * shows nothing here.
+ */
+function LabelLine({ src }: { src: unknown }): React.JSX.Element | null {
+  const l = labelOf(src);
+  const parts: string[] = [];
+  if (l.condition) parts.push(CONDITION_TEXT[l.condition]);
+  if (l.mfgMonth !== null && l.mfgYear !== null) parts.push(`Mfg ${mmYyyy(l.mfgMonth, l.mfgYear)}`);
+  if (l.expiryMonth !== null && l.expiryYear !== null) parts.push(`Exp ${mmYyyy(l.expiryMonth, l.expiryYear)}`);
+  if (parts.length === 0) return null;
+  const expired = isExpired(l.expiryMonth, l.expiryYear, new Date());
+  const flagged = l.condition === "leaky" || l.condition === "damaged";
+  return (
+    <div className="mt-0.5 flex items-center gap-2">
+      <span className={cn("truncate text-[12.5px] tabular-nums", flagged ? "font-semibold text-warn-text" : "text-ink-500")}>
+        {parts.join(" · ")}
+      </span>
+      {expired && <span className={cn(PILL, "bg-danger-bg text-danger-text")}>Expired</span>}
+    </div>
+  );
+}
 
 function pillFor(e: ShownEntry): { label: string; cls: string } {
   if (e.shownState === "sending") return { label: "Sending…", cls: "bg-ink-50 text-ink-600" };
@@ -142,6 +174,7 @@ export function CountSubmitted({
           <div className="truncate text-[12.5px] text-ink-500">
             {e.inCatalog ? `${e.skuDescription ?? ""}${e.skuPack ? ` · ${e.skuPack}` : ""}` : "Not in catalog"}
           </div>
+          <LabelLine src={e} />
           <div className="mt-0.5 flex items-center gap-2">
             <span className="text-[12px] tabular-nums text-ink-400">{fmtTime(e.countedAt)}</span>
             {tappable ? (
@@ -213,6 +246,7 @@ export function CountSubmitted({
                 <div className="truncate text-[12.5px] text-ink-500">
                   {l.inCatalog ? `${l.skuDescription ?? ""}${l.skuPack ? ` · ${l.skuPack}` : ""}` : "Not in catalog"}
                 </div>
+                <LabelLine src={l} />
                 <div className="mt-0.5 flex items-center gap-2">
                   <span className="text-[12px] tabular-nums text-ink-400">{fmtTime(l.updatedAt)}</span>
                   <span className={cn(PILL, "bg-ok-bg text-ok-text")}>Sent</span>

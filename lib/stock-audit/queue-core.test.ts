@@ -208,3 +208,52 @@ test("banner", () => {
   assert.equal(bannerFor({ ...base, failedClosed: 3 })?.text, "3 not sent — audit closed");
   assert.equal(bannerFor({ ...base, persistent: false })?.tone, "warn");
 });
+
+// ── v27.82 label fields ─────────────────────────────────────────────────────
+
+const LABEL = { condition: "leaky" as const, mfgMonth: 6, mfgYear: 2026, expiryMonth: 5, expiryYear: 2028 };
+const NO_LABEL = { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null };
+
+test("reviveQueue: an entry stored BEFORE v27.82 (no label keys) is kept, label empty", () => {
+  const old = {
+    clientId: ID(9), material: "X9", qty: 4, notInCatalog: false, inCatalog: true,
+    skuDescription: "d", skuPack: "1L", countedAt: "2026-11-04T09:00:00.000Z",
+    state: "waiting", attempts: 0, lastTriedAt: null,
+  };
+  const doc = reviveQueue({ v: 1, userId: 3, auditId: 7, auditNumber: "SA-0002", entries: [old] } as never);
+  assert.equal(doc.entries.length, 1);
+  assert.equal(nextToSend(doc)?.clientId, ID(9));
+  assert.deepEqual({ ...doc.entries[0] }, { ...old, ...NO_LABEL });
+});
+
+test("reviveQueue: a malformed label field never drops the count — it reads as empty", () => {
+  const bad = {
+    clientId: ID(8), material: "X8", qty: 2, notInCatalog: false, inCatalog: true,
+    skuDescription: "d", skuPack: null, countedAt: "2026-11-04T09:00:00.000Z",
+    state: "waiting", attempts: 0, lastTriedAt: null, condition: "wet", mfgMonth: 13, mfgYear: 2026,
+  };
+  const doc = reviveQueue({ v: 1, userId: 3, auditId: 7, auditNumber: "SA-0002", entries: [bad] } as never);
+  assert.equal(doc.entries.length, 1);
+  assert.equal(doc.entries[0].condition, null);
+  assert.equal(doc.entries[0].mfgMonth, null);
+  assert.equal(doc.entries[0].mfgYear, null);
+});
+
+test("makeEntry: carries the label; omitted → empty", () => {
+  const base = { clientId: ID(1), material: "X1", qty: 5, inCatalog: true, skuDescription: "x", skuPack: "y", countedAt: "2026-11-04T09:00:00.000Z" };
+  assert.deepEqual(labelOfEntry(makeEntry({ ...base, label: LABEL })), LABEL);
+  assert.deepEqual(labelOfEntry(makeEntry(base)), NO_LABEL);
+});
+
+test("editEntry: qty + label rewritten on the phone copy; no label arg keeps the old one", () => {
+  let d = enqueue(emptyQueue(3, 7, "SA-0002"), makeEntry({ clientId: ID(1), material: "X1", qty: 5, inCatalog: true, skuDescription: "x", skuPack: "y", countedAt: "2026-11-04T09:00:00.000Z", label: LABEL }));
+  d = editEntry(d, ID(1), 6);
+  assert.deepEqual(labelOfEntry(d.entries[0]), LABEL);
+  d = editEntry(d, ID(1), 7, { ...LABEL, condition: "sound", expiryMonth: null, expiryYear: null });
+  assert.equal(d.entries[0].qty, 7);
+  assert.deepEqual(labelOfEntry(d.entries[0]), { ...LABEL, condition: "sound", expiryMonth: null, expiryYear: null });
+});
+
+function labelOfEntry(e: { condition: unknown; mfgMonth: unknown; mfgYear: unknown; expiryMonth: unknown; expiryYear: unknown }) {
+  return { condition: e.condition, mfgMonth: e.mfgMonth, mfgYear: e.mfgYear, expiryMonth: e.expiryMonth, expiryYear: e.expiryYear };
+}

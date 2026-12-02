@@ -28,6 +28,7 @@
 
 import { validateQty } from "./calc";
 import { isClientId } from "./client-id";
+import { labelOf, type LabelValues } from "./line-fields";
 import type { CountLine } from "./types";
 
 export type EntryState = "waiting" | "sending" | "failed";
@@ -39,7 +40,14 @@ export interface EntryFail {
   message: string;
 }
 
-export interface QueuedEntry {
+/**
+ * v27.82: an entry also carries the five label fields (LabelValues —
+ * condition, mfg, expiry). An entry stored BEFORE v27.82 has none of them;
+ * reviveQueue fills them in as null (labelOf), so it still passes the shape
+ * check and still sends — the server stores NULL for each. The label fields
+ * are NEVER part of the shape check: a bad one must not drop the count.
+ */
+export interface QueuedEntry extends LabelValues {
   clientId: string;
   material: string;
   /** Pieces; already passed validateQty. */
@@ -115,7 +123,9 @@ export function reviveQueue(doc: QueueDoc): QueueDoc {
   const entries: QueuedEntry[] = [];
   for (const e of doc.entries as unknown[]) {
     if (!isEntry(e)) continue;
-    entries.push(e.state === "sending" ? { ...e, state: "waiting" } : e);
+    // v27.82 — missing / malformed label fields read as empty (pre-v27.82 entries).
+    const withLabel: QueuedEntry = { ...e, ...labelOf(e) };
+    entries.push(withLabel.state === "sending" ? { ...withLabel, state: "waiting" } : withLabel);
   }
   return { ...doc, entries };
 }
@@ -135,10 +145,13 @@ export interface NewEntryInput {
   skuDescription: string | null;
   skuPack: string | null;
   countedAt: string;
+  /** v27.82 — condition, mfg, expiry. Omitted → all empty. */
+  label?: LabelValues;
 }
 
 export function makeEntry(input: NewEntryInput): QueuedEntry {
   return {
+    ...labelOf(input.label),
     clientId: input.clientId,
     material: input.material,
     qty: input.qty,
@@ -253,15 +266,18 @@ export function retryEntry(doc: QueueDoc, clientId: string, asNotInCatalog = fal
   });
 }
 
-/** Edit the qty of an entry still on the phone (same clientId). Not while it
- *  is sending, and not a "closed" one. A failed{other} entry goes back to waiting. */
-export function editEntry(doc: QueueDoc, clientId: string, qty: number): QueueDoc {
+/** Edit the qty (and, v27.82, the label fields when given) of an entry still
+ *  on the phone (same clientId). Not while it is sending, and not a "closed"
+ *  one. A failed{other} entry goes back to waiting. The entry is still a
+ *  CREATE when it is sent, so the whole label is stored, not a diff. */
+export function editEntry(doc: QueueDoc, clientId: string, qty: number, label?: LabelValues): QueueDoc {
+  const lbl = label ? labelOf(label) : null;
   return mapEntry(doc, clientId, (e) => {
     if (e.state === "sending" || e.fail?.kind === "closed") return e;
-    if (e.state === "failed" && e.fail?.kind === "confirm") return { ...e, qty };
+    if (e.state === "failed" && e.fail?.kind === "confirm") return { ...e, ...(lbl ?? {}), qty };
     const { fail: _old, ...rest } = e;
     void _old;
-    return { ...rest, qty, state: "waiting" };
+    return { ...rest, ...(lbl ?? {}), qty, state: "waiting" };
   });
 }
 

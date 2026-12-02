@@ -12,6 +12,7 @@
 // (lib/stock-audit/queue-core.ts submittedCount). Edit / Remove of a SENT line
 // still go straight to PATCH / DELETE and need signal.
 
+import type { LabelValues } from "@/lib/stock-audit/line-fields";
 import type {
   CatalogResponse,
   CountLine,
@@ -113,7 +114,7 @@ export function fetchCatalog(have: string | null): Promise<CountResult<CatalogRe
 
 /** What the qty entry sends (v27.79). qty as typed — a string of digits,
  *  always pieces; the server validates it again (calc.ts validateQty). */
-export interface LineBody {
+export interface LineBody extends Partial<LabelValues> {
   material: string;
   qty: string;
   notInCatalog?: boolean;

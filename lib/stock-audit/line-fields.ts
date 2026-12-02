@@ -177,3 +177,99 @@ export function parseLineFields(
 function monthIndex(month: number | null | undefined, year: number | null | undefined): number | null {
   return month != null && year != null ? year * 12 + month : null;
 }
+
+// ── Phone helpers (v27.82 phone side) ───────────────────────────────────────
+// Kept here, beside the rules, so the phone's pickers and the server can never
+// disagree about a range or a month.
+
+/** The five label fields as the phone holds them — every one always present. */
+export interface LabelValues {
+  condition: StockCondition | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
+}
+
+export const EMPTY_LABEL: LabelValues = {
+  condition: null,
+  mfgMonth: null,
+  mfgYear: null,
+  expiryMonth: null,
+  expiryYear: null,
+};
+
+function intOrNull(v: unknown, min: number, max: number): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null;
+}
+
+/**
+ * Read the label fields off anything — a server line, a queued entry, or an
+ * OLD copy saved on the phone before v27.82 that has none of the keys. A
+ * missing or malformed value is EMPTY (null), never an error.
+ */
+export function labelOf(src: unknown): LabelValues {
+  if (src === null || typeof src !== "object") return { ...EMPTY_LABEL };
+  const o = src as Record<string, unknown>;
+  // A pair is ALL OR NOTHING: half a pair would be refused by the server on
+  // every send and leave a queued count stuck, so a lone half reads as empty.
+  let mfgMonth = intOrNull(o.mfgMonth, 1, 12);
+  let mfgYear = intOrNull(o.mfgYear, YEAR_MIN, YEAR_MAX);
+  if (mfgMonth === null || mfgYear === null) mfgMonth = mfgYear = null;
+  let expiryMonth = intOrNull(o.expiryMonth, 1, 12);
+  let expiryYear = intOrNull(o.expiryYear, YEAR_MIN, YEAR_MAX);
+  if (expiryMonth === null || expiryYear === null) expiryMonth = expiryYear = null;
+  return {
+    condition: isStockCondition(o.condition) ? o.condition : null,
+    mfgMonth,
+    mfgYear,
+    expiryMonth,
+    expiryYear,
+  };
+}
+
+/** Every changed key, for a PATCH. A pair goes as a PAIR when either half
+ *  changed (the server refuses half a pair); a cleared value goes as null. */
+export function labelDiff(before: LabelValues, after: LabelValues): Partial<LabelValues> {
+  const out: Partial<LabelValues> = {};
+  if (before.condition !== after.condition) out.condition = after.condition;
+  if (before.mfgMonth !== after.mfgMonth || before.mfgYear !== after.mfgYear) {
+    out.mfgMonth = after.mfgMonth;
+    out.mfgYear = after.mfgYear;
+  }
+  if (before.expiryMonth !== after.expiryMonth || before.expiryYear !== after.expiryYear) {
+    out.expiryMonth = after.expiryMonth;
+    out.expiryYear = after.expiryYear;
+  }
+  return out;
+}
+
+/** The current IST year and month. */
+export function istYearMonth(now: Date): { year: number; month: number } {
+  const idx = istMonthIndex(now);
+  const month = ((idx - 1) % 12) + 1;
+  return { year: (idx - month) / 12, month };
+}
+
+/** Picker years, oldest first. Mfg: this IST year − 5 … this year.
+ *  Expiry: − 5 … + 5 (past years allowed, to record expired stock). */
+export function pickerYears(kind: "mfg" | "expiry", now: Date): number[] {
+  const { year } = istYearMonth(now);
+  const last = kind === "mfg" ? year : year + 5;
+  const out: number[] = [];
+  for (let y = year - 5; y <= last; y++) if (y >= YEAR_MIN && y <= YEAR_MAX) out.push(y);
+  return out;
+}
+
+/** The last mfg month selectable in `year` (12 unless it is the current IST year). */
+export function maxMfgMonth(year: number | null, now: Date): number {
+  const cur = istYearMonth(now);
+  return year === cur.year ? cur.month : 12;
+}
+
+/** Expired = the expiry month is BEFORE the current IST month (this month is
+ *  not yet expired). False when no expiry is set. */
+export function isExpired(month: number | null, year: number | null, now: Date): boolean {
+  if (month === null || year === null) return false;
+  return year * 12 + month < istMonthIndex(now);
+}
