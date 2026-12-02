@@ -2013,6 +2013,27 @@ kind have already been believed by a later session twice in this folder.
 
 ---
 
+## Stock audit follow-ups (2026-12-02)
+
+Source: `docs/prompts/drafts/code-update-2026-12-02-stock-audit-condition-sequence.md`.
+
+- **Raise `EXPIRY_LAST_YEAR` before 2031.** It is an owner cap of 2030
+  (`components/stock-audit/count-calculator.tsx`). The expiry range's start moves with the year;
+  its end does not.
+- **Check the other phone screens for the same keyboard jump.** Any phone screen inside
+  `role-layout-client.tsx`'s 100vh + 76px frame (`min-h-screen … pb-[76px]`) can make iOS scroll
+  the whole page when an input focuses. The stock count fixed it with `lib/hooks/use-vvh.ts` and a
+  page lock.
+- **`docs/CLAUDE_STOCK_AUDIT.md` still does not exist.** CORE "7.20 Stock audit" says it is owed.
+  The 2026-12-02 draft above is its main input.
+- **MRN has no test files.** The shared `components/shared/month-year-picker.tsx` is guarded only
+  by a one-off identical-render check (390/390). Add MRN picker tests, or re-run that check, before
+  the next picker change.
+- **A phone clock running SLOW is not detected.** Only a fast clock is flagged (`countedAt` more
+  than 5 minutes after `createdAt`). Revisit if counts ever look out of order.
+
+---
+
 ## Documentation hygiene
 
 ### Schema docs consolidation cadence
