@@ -4,10 +4,19 @@
 // count, NEW or EDIT. (The file keeps its old name; there is no calculator
 // any more.)
 //
-// LAYOUT (owner, 2026-12-02, after two iPhone tests):
-//   • a SCROLLING middle — SKU card → Condition → Mfg → Expiry. The label
-//     comes first so a counter working down the screen cannot skip it.
-//   • a FIXED bottom bar — Qty (pcs), then Submit, then Cancel.
+// LAYOUT (owner, 2026-12-02, after three iPhone tests):
+//   • a SCROLLING middle — "✕ Change SKU" (Cancel), SKU card → Condition →
+//     Mfg → Expiry. The label comes first so a counter working down the
+//     screen cannot skip it.
+//   • a SHORT fixed bottom bar, two rows, so with the keyboard up the middle
+//     still shows what was picked:
+//       1. a one-line summary — the condition chip in its colour, "Mfg Jul
+//          2026", "Exp —" (truncates);
+//       2. Qty input (left, ~45%, placeholder "Qty pcs") + Submit (right).
+//     A reason line appears between them ONLY when Submit is off for a label
+//     reason or the save failed — no reserved height.
+//   • opening a date grid scrolls the MIDDLE area (never the window) so the
+//     whole grid sits above the bottom bar. One grid open at a time.
 // The page itself never scrolls while this is open: the shell sizes its root
 // to `var(--vvh, 100vh)` and locks html/body (lib/hooks/use-vvh.ts — /po's
 // height write plus the page lock a shelled screen needs), so when Qty is
@@ -45,7 +54,8 @@
 // for each new count (condition Sound, dates blank) and for each edit (the
 // saved values).
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { validateQty } from "@/lib/stock-audit/calc";
 import {
@@ -64,6 +74,13 @@ const CONDITION_ON: Record<StockCondition, string> = {
   sound: "border-ok bg-ok-bg font-semibold text-ok-text",
   leaky: "border-warn bg-warn-bg font-semibold text-warn-text",
   damaged: "border-danger bg-danger-bg font-semibold text-danger-text",
+};
+
+/** The summary-line chip, per condition — the same status families. */
+const CONDITION_CHIP: Record<StockCondition, string> = {
+  sound: "bg-ok-bg text-ok-text",
+  leaky: "bg-warn-bg text-warn-text",
+  damaged: "bg-danger-bg text-danger-text",
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -135,6 +152,30 @@ export function CountCalculator({
   };
   const [touched, setTouched] = useState(false);
 
+  // Opening a grid: scroll the MIDDLE area so the whole field (row + grid +
+  // "Not on label") is inside it, i.e. above the bottom bar. scrollBy on the
+  // scroll container only — never scrollIntoView, which would also move the
+  // window (the page lock in lib/hooks/use-vvh.ts must stay the only owner).
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const fieldRefs = useRef<Record<Which, HTMLDivElement | null>>({ mfg: null, expiry: null });
+  useEffect(() => {
+    if (open === null) return;
+    const raf = requestAnimationFrame(() => {
+      const area = scrollRef.current;
+      const field = fieldRefs.current[open];
+      if (!area || !field) return;
+      const a = area.getBoundingClientRect();
+      const f = field.getBoundingClientRect();
+      const PAD = 8;
+      let delta = 0;
+      if (f.bottom > a.bottom - PAD) delta = f.bottom - (a.bottom - PAD);
+      // Never push the field's own row above the top edge.
+      if (f.top - delta < a.top + PAD) delta = f.top - (a.top + PAD);
+      if (delta !== 0) area.scrollBy({ top: delta, behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+
   const result = validateQty(qty);
   const shownError = touched && !result.ok ? result.message : "";
 
@@ -170,7 +211,12 @@ export function CountCalculator({
     const expired = which === "expiry" && isExpired(month, year, now);
     const empty = month === null && year === null;
     return (
-      <div className="mt-5">
+      <div
+        className="mt-5"
+        ref={(el) => {
+          fieldRefs.current[which] = el;
+        }}
+      >
         <button
           type="button"
           aria-expanded={expanded}
@@ -194,6 +240,9 @@ export function CountCalculator({
               // The saved month is highlighted only in its own year.
               month={shownYear === year ? month : null}
               year={shownYear}
+              // Expiry's span (last year … cap) fits one row, so the months
+              // stay in view; Mfg keeps MRN's four-year band.
+              yearsOneRow={which === "expiry"}
               onYear={(y) => setShownYear(y)}
               onMonth={(m) => {
                 setPair(which, m, shownYear);
@@ -218,7 +267,18 @@ export function CountCalculator({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 pt-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 pt-2">
+        {/* Cancel lives here now (owner): the bottom bar keeps only Qty + Submit. */}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="mb-2 inline-flex h-9 items-center gap-1 text-[14px] font-semibold text-brand-700 disabled:text-ink-400"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+          {submitLabel === "Update" ? "Cancel edit" : "Change SKU"}
+        </button>
+
         {/* SKU card */}
         <div className="rounded-[12px] border border-ink-100 bg-ink-25 px-3.5 py-3">
           <div className="font-mono text-[17px] font-bold text-ink-900">{sku.material}</div>
@@ -255,67 +315,83 @@ export function CountCalculator({
         {dateField("expiry", "Expiry", expiryRange)}
       </div>
 
-      {/* The bottom bar — Qty, Submit, Cancel. Never scrolls; rides the keyboard. */}
+      {/* The bottom bar — summary line, then Qty + Submit. Never scrolls; rides the keyboard. */}
       <div
-        className="flex flex-none flex-col border-t border-ink-100 bg-white px-4 pt-3"
-        style={{ paddingBottom: "max(env(safe-area-inset-bottom, 0px), 12px)" }}
+        className="flex flex-none flex-col gap-2 border-t border-ink-100 bg-white px-4 pt-2"
+        style={{ paddingBottom: "max(env(safe-area-inset-bottom, 0px), 10px)" }}
       >
+        <SummaryLine label={label} now={now} />
 
-        <label htmlFor="sc-qty" className="mb-1.5 block text-[13px] text-ink-500">
-          Qty (pcs)
-        </label>
-        <input
-          id="sc-qty"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="off"
-          enterKeyHint="done"
-          value={qty}
-          onFocus={() => setOpen(null)}
-          onChange={(e) => {
-            setTouched(true);
-            setQty(e.target.value.replace(/[^0-9]/g, "").slice(0, 10));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          className={cn(
-            // 32px: well above the 16px iOS zoom threshold.
-            "h-14 w-full rounded-[10px] border bg-white text-center text-[32px] font-semibold tabular-nums text-ink-900 outline-none",
-            "focus:border-brand-600 focus:ring-2 focus:ring-brand-100",
-            shownError ? "border-danger" : "border-ink-100",
-          )}
-        />
-        {/* Why Submit is off: the qty, else the label. One line, never both. */}
-        <div className="mb-1.5 mt-1 min-h-[18px] text-[13px] text-danger-text" aria-live="polite">
-          {shownError || labelError}
-        </div>
-
-        {error && (
-          <p role="alert" className="mb-2.5 rounded-[10px] bg-danger-bg px-3 py-2.5 text-[14px] text-danger-text">
-            {error}
+        {/* Why Submit is off (a label reason, or a qty the box refused), or why the save failed. */}
+        {(error || labelError || shownError) && (
+          <p role="alert" className="truncate text-[12.5px] text-danger-text" aria-live="polite">
+            {error || shownError || labelError}
           </p>
         )}
-        <button
-          type="button"
-          onClick={submit}
-          disabled={!canSubmit}
-          className="h-[52px] w-full rounded-[12px] bg-brand-600 text-[16px] font-semibold text-white active:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-400"
-        >
-          {busy ? "Saving…" : submitLabel}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="mt-1 h-[44px] w-full rounded-[12px] text-[15px] font-semibold text-brand-700 active:bg-ink-50"
-        >
-          Cancel
-        </button>
+
+        <div className="flex items-stretch gap-2">
+          <input
+            id="sc-qty"
+            aria-label="Qty (pcs)"
+            placeholder="Qty pcs"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="off"
+            enterKeyHint="done"
+            value={qty}
+            onFocus={() => setOpen(null)}
+            onChange={(e) => {
+              setTouched(true);
+              setQty(e.target.value.replace(/[^0-9]/g, "").slice(0, 10));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            className={cn(
+              // 22px: above the 16px iOS zoom threshold.
+              "h-12 w-[45%] min-w-0 rounded-[10px] border bg-white px-3 text-center text-[22px] font-semibold tabular-nums text-ink-900 outline-none placeholder:text-[16px] placeholder:font-normal placeholder:text-ink-400",
+              "focus:border-brand-600 focus:ring-2 focus:ring-brand-100",
+              shownError ? "border-danger" : "border-ink-100",
+            )}
+          />
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!canSubmit}
+            className="h-12 min-w-0 flex-1 rounded-[12px] bg-brand-600 text-[16px] font-semibold text-white active:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-400"
+          >
+            {busy ? "Saving…" : submitLabel}
+          </button>
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** One line: the condition chip in its colour, then Mfg and Exp. Truncates. */
+function SummaryLine({ label, now }: { label: LabelValues; now: Date }): React.JSX.Element {
+  const mfg = label.mfgMonth !== null && label.mfgYear !== null ? `${MONTHS[label.mfgMonth - 1]} ${label.mfgYear}` : "—";
+  const exp =
+    label.expiryMonth !== null && label.expiryYear !== null ? `${MONTHS[label.expiryMonth - 1]} ${label.expiryYear}` : "—";
+  const expired = isExpired(label.expiryMonth, label.expiryYear, now);
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-[12.5px] tabular-nums text-ink-500">
+      {label.condition ? (
+        <span className={cn("flex-none rounded-full px-2 py-0.5 text-[11.5px] font-semibold", CONDITION_CHIP[label.condition])}>
+          {CONDITION_LABEL[label.condition]}
+        </span>
+      ) : (
+        <span className="flex-none rounded-full bg-ink-50 px-2 py-0.5 text-[11.5px] font-semibold text-ink-500">No condition</span>
+      )}
+      <span className="min-w-0 truncate">
+        Mfg <span className="font-semibold text-ink-900">{mfg}</span>
+        {" · "}
+        Exp <span className={cn("font-semibold", expired ? "text-danger-text" : "text-ink-900")}>{exp}</span>
+        {expired && <span className="text-danger-text"> · Expired</span>}
+      </span>
     </div>
   );
 }

@@ -69,6 +69,7 @@ export function MonthYearPicker({
   year,
   onMonth,
   onYear,
+  yearsOneRow = false,
   now: nowProp,
 }: {
   range: MonthYearRange;
@@ -76,6 +77,13 @@ export function MonthYearPicker({
   year: number | null;
   onMonth: (m: number) => void;
   onYear: (y: number) => void;
+  /**
+   * Put EVERY year on one row of equal cells (the stock count's 6-year Expiry
+   * span, so the months never drop out of view). Default false = the four-
+   * per-row band above, which is what MRN renders — byte-identical to the
+   * original DateBlock (re-checked 390/390, 2026-12-02).
+   */
+  yearsOneRow?: boolean;
   /** Tests only — defaults to the clock, read once per mount. */
   now?: Date;
 }): React.JSX.Element {
@@ -88,6 +96,65 @@ export function MonthYearPicker({
 
   const cell =
     "h-[46px] flex items-center justify-center font-semibold tabular-nums border-r border-b border-[#e6eaee]";
+
+  const monthButtons = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+    const on = month === m;
+    const disabled = !monthEnabled(range, m, year, cur);
+    return (
+      <button
+        key={m}
+        type="button"
+        disabled={disabled}
+        aria-pressed={on}
+        aria-label={`Month ${m}`}
+        onClick={() => onMonth(m)}
+        className={
+          cell +
+          " text-[15.5px] " +
+          (m % 4 === 0 ? "border-r-0 " : "") +
+          (m >= 9 ? "border-b-0 " : "") +
+          (on
+            ? "bg-[#1d2939] font-bold text-white"
+            : disabled
+              ? "cursor-not-allowed bg-[#fbfcfd] text-[#d6dade]"
+              : "bg-white text-[#475467]")
+        }
+      >
+        {m}
+      </button>
+    );
+  });
+
+  if (yearsOneRow) {
+    // One row of N equal year cells, then the same 4 × 3 months. The years'
+    // bottom rule is the darker outer colour, as in the default band.
+    return (
+      <div className="overflow-hidden rounded-[12px] border border-[#dfe3e8]">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}>
+          {years.map((y, i) => {
+            const on = year === y;
+            return (
+              <button
+                key={y}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onYear(y)}
+                className={
+                  cell +
+                  " border-b-[#dfe3e8] text-[14.5px] tracking-[0.01em] " +
+                  (i === years.length - 1 ? "border-r-0 " : "") +
+                  (on ? "bg-[#1d2939] font-bold text-white" : "bg-[#f6f8f9] text-[#475467]")
+                }
+              >
+                {y}
+              </button>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-4">{monthButtons}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-4 overflow-hidden rounded-[12px] border border-[#dfe3e8]">
@@ -123,33 +190,7 @@ export function MonthYearPicker({
         />
       ))}
 
-      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
-        const on = month === m;
-        const disabled = !monthEnabled(range, m, year, cur);
-        return (
-          <button
-            key={m}
-            type="button"
-            disabled={disabled}
-            aria-pressed={on}
-            aria-label={`Month ${m}`}
-            onClick={() => onMonth(m)}
-            className={
-              cell +
-              " text-[15.5px] " +
-              (m % 4 === 0 ? "border-r-0 " : "") +
-              (m >= 9 ? "border-b-0 " : "") +
-              (on
-                ? "bg-[#1d2939] font-bold text-white"
-                : disabled
-                  ? "cursor-not-allowed bg-[#fbfcfd] text-[#d6dade]"
-                  : "bg-white text-[#475467]")
-            }
-          >
-            {m}
-          </button>
-        );
-      })}
+      {monthButtons}
     </div>
   );
 }
