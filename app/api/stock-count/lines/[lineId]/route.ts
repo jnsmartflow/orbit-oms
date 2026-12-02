@@ -31,7 +31,10 @@ async function loadOwnedLine(raw: string, userId: number): Promise<Owned> {
 
 /** PATCH — replace the line's SKU and qty (same body { material, qty,
  *  notInCatalog? } and rules as POST). The phone sends the line's own
- *  material, so its Edit changes the qty only. Returns { line }. */
+ *  material, so its Edit changes the qty only. Returns { line }.
+ *  Label fields (v27.82) — condition, mfgMonth/Year, expiryMonth/Year: a key
+ *  ABSENT from the body KEEPS the stored value; present as null CLEARS it
+ *  (prepareLineWrite "patch" mode). An edit sending only qty leaves them alone. */
 export async function PATCH(req: Request, { params }: { params: { lineId: string } }): Promise<NextResponse> {
   const gate = await stockCountGate();
   if (!gate.ok) return gate.response;
@@ -40,7 +43,7 @@ export async function PATCH(req: Request, { params }: { params: { lineId: string
 
   const body = await readJson(req);
   if (body === null) return saError(400, "INVALID", "Invalid JSON body");
-  const prepared = await prepareLineWrite(body);
+  const prepared = await prepareLineWrite(body, "patch");
   if (!prepared.ok) return prepared.response;
 
   // Conditional on still-live and still-mine, so a removal racing this edit

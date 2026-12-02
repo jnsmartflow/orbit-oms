@@ -1,0 +1,120 @@
+// lib/stock-audit/line-fields.test.ts — npx tsx --test lib/stock-audit/line-fields.test.ts
+//
+// The v27.82 label fields (condition, mfg, expiry) against the live CHECKs
+// chk_sal_* plus the no-future-mfg rule, and the create / patch meaning of an
+// ABSENT key. Pure — no database, no React.
+//
+// The PATCH cases apply the parsed data onto a stored row with a plain spread,
+// which is exactly what Prisma does with the `data` object the route passes
+// (a key that is not in it is not written).
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { istMonthIndex, parseLineFields, type LineFields } from "./line-fields";
+
+// 2026-12-02 10:00 IST → the current IST month is Dec 2026.
+const NOW = new Date("2026-12-02T04:30:00Z");
+
+const FULL = { condition: "leaky", mfgMonth: 6, mfgYear: 2026, expiryMonth: 5, expiryYear: 2028 };
+
+function ok(r: ReturnType<typeof parseLineFields>): LineFields {
+  assert.equal(r.ok, true, r.ok ? "" : `${r.field}: ${r.message}`);
+  return (r as { ok: true; data: LineFields }).data;
+}
+
+function bad(r: ReturnType<typeof parseLineFields>, field: string): void {
+  assert.equal(r.ok, false);
+  if (!r.ok) {
+    assert.equal(r.field, field);
+    assert.ok(r.message.length > 0);
+  }
+}
+
+test("old body (no new keys) on create → saves, all five NULL", () => {
+  const d = ok(parseLineFields({ material: "X1", qty: "5" }, "create", NOW));
+  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null });
+});
+
+test("valid full body on create", () => {
+  assert.deepEqual(ok(parseLineFields(FULL, "create", NOW)), FULL);
+  for (const c of ["sound", "leaky", "damaged"]) {
+    assert.equal(ok(parseLineFields({ condition: c }, "create", NOW)).condition, c);
+  }
+  // digit strings accepted, as validateQty accepts them
+  const d = ok(parseLineFields({ mfgMonth: "06", mfgYear: "2026" }, "create", NOW));
+  assert.equal(d.mfgMonth, 6);
+  assert.equal(d.mfgYear, 2026);
+});
+
+test("explicit null on create → NULL", () => {
+  const d = ok(parseLineFields({ condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null }, "create", NOW));
+  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null });
+});
+
+test("bad condition rejected", () => {
+  for (const c of ["Sound", "LEAKY", "ok", "", 1, true, {}]) bad(parseLineFields({ condition: c }, "create", NOW), "condition");
+});
+
+test("bad months rejected (chk_sal_*_month 1…12)", () => {
+  for (const m of [0, 13, -1, 1.5, "x", "", true]) {
+    bad(parseLineFields({ mfgMonth: m, mfgYear: 2025 }, "create", NOW), "mfgMonth");
+    bad(parseLineFields({ expiryMonth: m, expiryYear: 2027 }, "create", NOW), "expiryMonth");
+  }
+});
+
+test("bad years rejected (chk_sal_*_year 2000…2100)", () => {
+  for (const y of [1999, 2101, 26, 2025.5, "20x5"]) {
+    bad(parseLineFields({ mfgMonth: 1, mfgYear: y }, "create", NOW), "mfgYear");
+    bad(parseLineFields({ expiryMonth: 1, expiryYear: y }, "create", NOW), "expiryYear");
+  }
+  // the edges pass
+  ok(parseLineFields({ mfgMonth: 1, mfgYear: 2000, expiryMonth: 12, expiryYear: 2100 }, "create", NOW));
+});
+
+test("half a pair rejected (chk_sal_*_pair), on create AND patch", () => {
+  for (const mode of ["create", "patch"] as const) {
+    bad(parseLineFields({ mfgMonth: 3 }, mode, NOW), "mfgYear");
+    bad(parseLineFields({ mfgYear: 2025 }, mode, NOW), "mfgMonth");
+    bad(parseLineFields({ expiryMonth: 3 }, mode, NOW), "expiryYear");
+    bad(parseLineFields({ expiryYear: 2028 }, mode, NOW), "expiryMonth");
+    bad(parseLineFields({ mfgMonth: 3, mfgYear: null }, mode, NOW), "mfgYear");
+    bad(parseLineFields({ expiryMonth: null, expiryYear: 2028 }, mode, NOW), "expiryMonth");
+  }
+});
+
+test("future mfg rejected (IST month); this month and the past pass", () => {
+  bad(parseLineFields({ mfgMonth: 1, mfgYear: 2027 }, "create", NOW), "mfgMonth");
+  ok(parseLineFields({ mfgMonth: 12, mfgYear: 2026 }, "create", NOW));
+  ok(parseLineFields({ mfgMonth: 11, mfgYear: 2026 }, "create", NOW));
+  // Future EXPIRY is normal.
+  ok(parseLineFields({ expiryMonth: 12, expiryYear: 2030 }, "create", NOW));
+});
+
+test("IST month boundary: 30 Nov 19:00 UTC is already 1 Dec in IST", () => {
+  const lateNovUtc = new Date("2026-11-30T19:00:00Z");
+  assert.equal(istMonthIndex(lateNovUtc), 2026 * 12 + 12);
+  ok(parseLineFields({ mfgMonth: 12, mfgYear: 2026 }, "create", lateNovUtc));
+});
+
+const STORED = { qty: 10, condition: "damaged", mfgMonth: 4, mfgYear: 2026, expiryMonth: 4, expiryYear: 2028 };
+
+test("PATCH with qty only → no label key in the data, stored values kept", () => {
+  const d = ok(parseLineFields({ material: "X1", qty: "12" }, "patch", NOW));
+  assert.deepEqual(d, {});
+  assert.deepEqual({ ...STORED, qty: 12, ...d }, { ...STORED, qty: 12 });
+});
+
+test("PATCH with explicit null clears; other absent keys kept", () => {
+  const d = ok(parseLineFields({ qty: "10", condition: null, expiryMonth: null, expiryYear: null }, "patch", NOW));
+  assert.deepEqual(d, { condition: null, expiryMonth: null, expiryYear: null });
+  assert.deepEqual({ ...STORED, ...d }, { ...STORED, condition: null, expiryMonth: null, expiryYear: null });
+});
+
+test("PATCH with a new value replaces only that field", () => {
+  const d = ok(parseLineFields({ condition: "sound" }, "patch", NOW));
+  assert.deepEqual({ ...STORED, ...d }, { ...STORED, condition: "sound" });
+});
+
+test("undefined counts as absent (JSON never sends it, but a spread can)", () => {
+  assert.deepEqual(ok(parseLineFields({ condition: undefined, mfgMonth: undefined }, "patch", NOW)), {});
+});

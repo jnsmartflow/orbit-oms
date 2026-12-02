@@ -1,0 +1,146 @@
+// lib/stock-audit/line-fields.ts — the v27.82 label fields of a stock count
+// entry: condition, mfg month/year, expiry month/year. Turns a POST / PATCH
+// body into the columns to write, or a per-field error.
+//
+// 🔴 PURE — no Prisma, no server imports, no React (the phone may import it).
+//
+// 🔴 ABSENT IS NOT AN ERROR. Entries queued on phones before v27.82 carry none
+// of these keys and must still save — never fail, never vanish (owner,
+// 2026-12-02). So:
+//   create — a key absent from the body → NULL.
+//   patch  — a key absent from the body → NOT WRITTEN (the stored value stays);
+//            a key present as null → cleared.
+// The phone REQUIRES a condition on new entries (default "sound"); the server
+// deliberately does not.
+//
+// 🔴 IT MUST MATCH THE LIVE CHECKS (Schema v27.82, CORE §7.20):
+//   chk_sal_condition  condition IS NULL OR condition IN ('sound','leaky','damaged')
+//   chk_sal_*_month    month 1…12        chk_sal_*_year   year 2000…2100
+//   chk_sal_*_pair     month IS NULL = year IS NULL
+// PLUS one rule the database cannot hold: mfg may not be after the current
+// IST month (a CHECK on now() would age badly; the MRN year-guard precedent).
+// A month and its year always travel together — sending one without the other
+// is refused, even on an edit (half a pair is never merged with a stored half).
+//
+// ⚠ EXPIRY IS TYPED, NEVER DERIVED. No "+24 months from mfg" helper here or
+// anywhere — see the mrn_line_batches.bestBefore* note in prisma/schema.prisma.
+// Expiry is not compared with mfg either: no such rule was decided.
+
+export const STOCK_CONDITIONS = ["sound", "leaky", "damaged"] as const;
+export type StockCondition = (typeof STOCK_CONDITIONS)[number];
+
+export const YEAR_MIN = 2000;
+export const YEAR_MAX = 2100;
+
+export interface LineFields {
+  condition?: StockCondition | null;
+  mfgMonth?: number | null;
+  mfgYear?: number | null;
+  expiryMonth?: number | null;
+  expiryYear?: number | null;
+}
+
+export type LineFieldsResult =
+  | { ok: true; data: LineFields }
+  | { ok: false; field: string; message: string };
+
+export function isStockCondition(v: unknown): v is StockCondition {
+  return typeof v === "string" && (STOCK_CONDITIONS as readonly string[]).includes(v);
+}
+
+/** A whole number, or a digits-only string (as calc.ts validateQty accepts). */
+function toInt(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isInteger(raw) ? raw : null;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    return /^[0-9]{1,6}$/.test(s) ? Number(s) : null;
+  }
+  return null;
+}
+
+/** The current month in Asia/Kolkata, as year * 12 + month. */
+export function istMonthIndex(now: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", year: "numeric", month: "numeric" }).formatToParts(now);
+  const y = Number(parts.find((p) => p.type === "year")?.value);
+  const m = Number(parts.find((p) => p.type === "month")?.value);
+  return y * 12 + m;
+}
+
+type PairResult =
+  | { ok: true; present: false }
+  | { ok: true; present: true; month: number | null; year: number | null }
+  | { ok: false; field: string; message: string };
+
+function readPair(body: Record<string, unknown>, mKey: string, yKey: string, label: string): PairResult {
+  const hasM = mKey in body && body[mKey] !== undefined;
+  const hasY = yKey in body && body[yKey] !== undefined;
+  if (!hasM && !hasY) return { ok: true, present: false };
+  if (hasM !== hasY) {
+    return { ok: false, field: hasM ? yKey : mKey, message: `${label}: send the month and the year together` };
+  }
+  const rm = body[mKey];
+  const ry = body[yKey];
+  if (rm === null && ry === null) return { ok: true, present: true, month: null, year: null };
+  if (rm === null || ry === null) {
+    return { ok: false, field: rm === null ? mKey : yKey, message: `${label}: enter both the month and the year, or neither` };
+  }
+  const month = toInt(rm);
+  if (month === null || month < 1 || month > 12) {
+    return { ok: false, field: mKey, message: `${label} month must be 1 to 12` };
+  }
+  const year = toInt(ry);
+  if (year === null || year < YEAR_MIN || year > YEAR_MAX) {
+    return { ok: false, field: yKey, message: `${label} year must be ${YEAR_MIN} to ${YEAR_MAX}` };
+  }
+  return { ok: true, present: true, month, year };
+}
+
+/**
+ * Validate the label fields of a body. `mode` decides what an ABSENT key
+ * means: "create" → NULL, "patch" → leave it out (keep the stored value).
+ * `now` is injectable for tests.
+ */
+export function parseLineFields(
+  body: Record<string, unknown>,
+  mode: "create" | "patch",
+  now: Date = new Date(),
+): LineFieldsResult {
+  const data: LineFields = {};
+
+  // Condition
+  if ("condition" in body && body.condition !== undefined) {
+    const c = body.condition;
+    if (c === null) data.condition = null;
+    else if (isStockCondition(c)) data.condition = c;
+    else return { ok: false, field: "condition", message: "Condition must be sound, leaky or damaged" };
+  } else if (mode === "create") {
+    data.condition = null;
+  }
+
+  // Mfg — never after the current IST month.
+  const mfg = readPair(body, "mfgMonth", "mfgYear", "Mfg");
+  if (!mfg.ok) return mfg;
+  if (mfg.present) {
+    if (mfg.month !== null && mfg.year !== null && mfg.year * 12 + mfg.month > istMonthIndex(now)) {
+      return { ok: false, field: "mfgMonth", message: "Mfg cannot be in the future" };
+    }
+    data.mfgMonth = mfg.month;
+    data.mfgYear = mfg.year;
+  } else if (mode === "create") {
+    data.mfgMonth = null;
+    data.mfgYear = null;
+  }
+
+  // Expiry — typed, any month in range (it is normally in the future).
+  const exp = readPair(body, "expiryMonth", "expiryYear", "Expiry");
+  if (!exp.ok) return exp;
+  if (exp.present) {
+    data.expiryMonth = exp.month;
+    data.expiryYear = exp.year;
+  } else if (mode === "create") {
+    data.expiryMonth = null;
+    data.expiryYear = null;
+  }
+
+  return { ok: true, data };
+}

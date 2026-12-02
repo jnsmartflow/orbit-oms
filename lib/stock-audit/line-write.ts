@@ -18,12 +18,21 @@
 // notInCatalog: true (the phone asks the counter to confirm first) — then
 // inCatalog = false and description / pack are NULL (Smart Flow, 2026-11-02).
 
+//
+// LABEL FIELDS (v27.82, 2026-12-02): condition, mfgMonth/Year,
+// expiryMonth/Year — all optional, validated by lib/stock-audit/line-fields.ts.
+// `mode` decides what an ABSENT key means: "create" (POST) → NULL; "patch"
+// (PATCH) → the key is left out of the data, so the stored value stays and an
+// edit that sends only the qty never touches them. Present as null → cleared.
+// material and qty stay REQUIRED in both modes (the phone always sends both).
+
 import type { NextResponse } from "next/server";
 import { validateQty } from "./calc";
 import { saError } from "./gate";
+import { parseLineFields, type LineFields } from "./line-fields";
 import { normaliseMaterial, resolveCatalogMaterial } from "./queries";
 
-export interface LineWriteData {
+export interface LineWriteData extends LineFields {
   material: string;
   inCatalog: boolean;
   skuDescription: string | null;
@@ -33,7 +42,10 @@ export interface LineWriteData {
 
 export type LineWrite = { ok: true; data: LineWriteData } | { ok: false; response: NextResponse };
 
-export async function prepareLineWrite(body: Record<string, unknown>): Promise<LineWrite> {
+export async function prepareLineWrite(
+  body: Record<string, unknown>,
+  mode: "create" | "patch",
+): Promise<LineWrite> {
   const material = normaliseMaterial(body.material);
   if (material === null) {
     return {
@@ -56,6 +68,14 @@ export async function prepareLineWrite(body: Record<string, unknown>): Promise<L
     return { ok: false, response: saError(400, "INVALID", "notInCatalog must be true or false") };
   }
 
+  const fields = parseLineFields(body, mode);
+  if (!fields.ok) {
+    return {
+      ok: false,
+      response: saError(400, "INVALID", fields.message, { fields: [{ field: fields.field, message: fields.message }] }),
+    };
+  }
+
   const catalog = await resolveCatalogMaterial(material);
   if (catalog === null && body.notInCatalog !== true) {
     return {
@@ -72,6 +92,7 @@ export async function prepareLineWrite(body: Record<string, unknown>): Promise<L
       skuDescription: catalog?.description ?? null,
       skuPack: catalog?.pack ?? null,
       qty: v.qty,
+      ...fields.data,
     },
   };
 }

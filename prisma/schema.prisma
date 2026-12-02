@@ -5021,6 +5021,22 @@ model StockAuditLine {
   // v27.80 — the phone's clock at Submit. No CHECK (phone clocks can be off);
   // NULL on old rows — the desk falls back to createdAt.
   countedAt      DateTime?  @db.Timestamptz(6)
+  // v27.82 (2026-12-02) — what the counter saw on the label. ALL NULLABLE, and
+  // the server accepts every one of them ABSENT (→ NULL on create, untouched on
+  // edit), so entries queued on phones before this deploy still save. Live
+  // CHECKs, not expressible in Prisma (validated in lib/stock-audit/line-fields.ts):
+  //   chk_sal_condition    condition NULL or 'sound' | 'leaky' | 'damaged'
+  //   chk_sal_mfg_month    / chk_sal_expiry_month  month 1…12
+  //   chk_sal_mfg_year     / chk_sal_expiry_year   year 2000…2100
+  //   chk_sal_mfg_pair     / chk_sal_expiry_pair   month and year NULL together
+  // ONE condition per entry — mixed stock is separate entries (owner, 2026-12-02).
+  // Expiry is TYPED, never derived from mfg — no +24-month helper, for the same
+  // reason mrn_line_batches.bestBefore* recorded above (shelf life varies).
+  condition      String?
+  mfgMonth       Int?       @db.SmallInt
+  mfgYear        Int?       @db.SmallInt
+  expiryMonth    Int?       @db.SmallInt
+  expiryYear     Int?       @db.SmallInt
   countedById    Int
   countedBy      users      @relation("StockAuditLineCountedBy", fields: [countedById], references: [id], onDelete: Restrict)
   // Soft delete — removed ⇔ removedAt set (chk_stock_audit_lines_removed).

@@ -26,6 +26,7 @@ import { prisma } from "@/lib/prisma";
 import { formatPack } from "@/lib/place-order/pack";
 import { STOCK_AUDIT_STATUS, type StockAuditStatus } from "./status";
 import { TAGGED_CODE } from "./sku-search";
+import { isStockCondition } from "./line-fields";
 // 🔴 `import type` — load-bearing (the lib/ci/queries.ts rule). A plain import
 // would pull the `xlsx` bundle into every stock-audit route's module graph.
 import type { StockAuditRegisterRow } from "./workbook";
@@ -82,6 +83,11 @@ const LINE_SELECT = {
   qty: true,
   clientId: true,
   countedAt: true,
+  condition: true,
+  mfgMonth: true,
+  mfgYear: true,
+  expiryMonth: true,
+  expiryYear: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -96,9 +102,32 @@ type LineRow = {
   qty: number;
   clientId: string | null;
   countedAt: Date | null;
+  condition: string | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
+
+/** The five v27.82 label fields, row → wire. A stored condition outside the
+ *  vocabulary cannot exist (chk_sal_condition); null-safe anyway. */
+function labelFields(r: {
+  condition: string | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
+}): Pick<CountLine, "condition" | "mfgMonth" | "mfgYear" | "expiryMonth" | "expiryYear"> {
+  return {
+    condition: isStockCondition(r.condition) ? r.condition : null,
+    mfgMonth: r.mfgMonth,
+    mfgYear: r.mfgYear,
+    expiryMonth: r.expiryMonth,
+    expiryYear: r.expiryYear,
+  };
+}
 
 export function toCountLine(r: LineRow): CountLine {
   return {
@@ -111,6 +140,7 @@ export function toCountLine(r: LineRow): CountLine {
     qty: r.qty,
     clientId: r.clientId,
     countedAt: r.countedAt ? r.countedAt.toISOString() : null,
+    ...labelFields(r),
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };
@@ -319,6 +349,11 @@ export async function getSkuLedger(auditId: number, material: string): Promise<S
       countedById: true,
       countedBy: { select: { name: true } },
       countedAt: true,
+      condition: true,
+      mfgMonth: true,
+      mfgYear: true,
+      expiryMonth: true,
+      expiryYear: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -342,6 +377,7 @@ export async function getSkuLedger(auditId: number, material: string): Promise<S
       countedByName: r.countedBy.name,
       qty: r.qty,
       countedAt: r.countedAt ? r.countedAt.toISOString() : null,
+      ...labelFields(r),
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
     })),

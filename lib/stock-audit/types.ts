@@ -9,6 +9,11 @@
 
 import type { StockAuditStatus } from "./status";
 import type { CatalogRow } from "./sku-search";
+import type { StockCondition } from "./line-fields";
+
+/** v27.82 — one condition per entry (mixed stock = separate entries). The
+ *  value list lives in line-fields.ts STOCK_CONDITIONS beside its validator. */
+export type { StockCondition };
 
 /** Machine-readable error codes every stock-audit route may answer with. */
 export type StockAuditErrorCode =
@@ -65,6 +70,13 @@ export interface CountLine {
   clientId: string | null;
   /** v27.80 — the phone's clock at Submit (display only); null on old lines. */
   countedAt: string | null;
+  /** v27.82 — null on lines saved before v27.82 (and on any line whose phone
+   *  sent none). Month + year only, never a day; expiry is typed, never derived. */
+  condition: StockCondition | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -149,6 +161,13 @@ export interface LedgerRow {
   /** v27.80 — the phone's clock at Submit; null on old lines. The ledger's
    *  Time column shows countedAt ?? createdAt. */
   countedAt: string | null;
+  /** v27.82 — null on lines saved before v27.82 (and on any line whose phone
+   *  sent none). Month + year only, never a day; expiry is typed, never derived. */
+  condition: StockCondition | null;
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
   createdAt: string;
   updatedAt: string;
 }

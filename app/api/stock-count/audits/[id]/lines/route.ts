@@ -37,7 +37,9 @@ function isClientIdCollision(err: unknown): boolean {
 
 /**
  * POST — add one line. Body: { material, qty, notInCatalog?, clientId?,
- * userId?, countedAt? } — qty is ONE whole number of pieces, 1…int4 max
+ * userId?, countedAt?, condition?, mfgMonth?, mfgYear?, expiryMonth?,
+ * expiryYear? } — the five label fields (v27.82) are OPTIONAL: absent → NULL,
+ * so entries queued on a phone before v27.82 still save (line-fields.ts) — qty is ONE whole number of pieces, 1…int4 max
  * (lib/stock-audit/calc.ts validateQty; v27.79).
  *
  * OFFLINE QUEUE (v27.80, Smart Flow 2026-11-04) — the phone saves each entry
@@ -93,7 +95,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const load = await loadAuditForCount(auditId, { requireOpen: true });
   if (!load.ok) return load.response;
 
-  const prepared = await prepareLineWrite(body);
+  const prepared = await prepareLineWrite(body, "create");
   if (!prepared.ok) return prepared.response;
 
   try {
