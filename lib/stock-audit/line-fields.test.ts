@@ -118,3 +118,33 @@ test("PATCH with a new value replaces only that field", () => {
 test("undefined counts as absent (JSON never sends it, but a spread can)", () => {
   assert.deepEqual(ok(parseLineFields({ condition: undefined, mfgMonth: undefined }, "patch", NOW)), {});
 });
+
+// ── Expiry must be later than mfg (owner, 2026-12-02) ───────────────────────
+
+test("create: expiry later than mfg passes; same month or earlier rejected", () => {
+  ok(parseLineFields({ mfgMonth: 6, mfgYear: 2026, expiryMonth: 7, expiryYear: 2026 }, "create", NOW));
+  ok(parseLineFields({ mfgMonth: 12, mfgYear: 2025, expiryMonth: 1, expiryYear: 2026 }, "create", NOW));
+  bad(parseLineFields({ mfgMonth: 6, mfgYear: 2026, expiryMonth: 6, expiryYear: 2026 }, "create", NOW), "expiryMonth");
+  bad(parseLineFields({ mfgMonth: 6, mfgYear: 2026, expiryMonth: 5, expiryYear: 2026 }, "create", NOW), "expiryMonth");
+  bad(parseLineFields({ mfgMonth: 1, mfgYear: 2026, expiryMonth: 12, expiryYear: 2025 }, "create", NOW), "expiryMonth");
+});
+
+test("create: only one of mfg / expiry set → no comparison", () => {
+  ok(parseLineFields({ mfgMonth: 6, mfgYear: 2026 }, "create", NOW));
+  ok(parseLineFields({ expiryMonth: 1, expiryYear: 2021 }, "create", NOW));
+});
+
+test("patch: a body sending only expiry is checked against the STORED mfg", () => {
+  bad(parseLineFields({ expiryMonth: 3, expiryYear: 2026 }, "patch", NOW, STORED), "expiryMonth");
+  ok(parseLineFields({ expiryMonth: 5, expiryYear: 2026 }, "patch", NOW, STORED));
+});
+
+test("patch: a body sending only mfg is checked against the STORED expiry", () => {
+  bad(parseLineFields({ mfgMonth: 10, mfgYear: 2026 }, "patch", NOW, { ...STORED, expiryMonth: 9, expiryYear: 2026 }), "expiryMonth");
+  ok(parseLineFields({ mfgMonth: 10, mfgYear: 2026 }, "patch", NOW, STORED));
+});
+
+test("patch: clearing mfg removes the comparison; qty-only edit is not re-checked into failure", () => {
+  ok(parseLineFields({ mfgMonth: null, mfgYear: null, expiryMonth: 1, expiryYear: 2020 }, "patch", NOW, STORED));
+  ok(parseLineFields({ qty: "3" }, "patch", NOW, STORED));
+});

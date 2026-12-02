@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { loadAuditForCount, parseId, readJson, saError, stockCountGate } from "@/lib/stock-audit/gate";
 import { prepareLineWrite } from "@/lib/stock-audit/line-write";
 import { LINE_SELECT, toCountLine } from "@/lib/stock-audit/queries";
+import type { StoredDates } from "@/lib/stock-audit/line-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -11,14 +12,23 @@ export const dynamic = "force-dynamic";
 // removed (404 NOT_FOUND) · it is MINE (403 NOT_OWNER) · the audit is open
 // (409 AUDIT_CLOSED).
 
-type Owned = { ok: true; lineId: number } | { ok: false; response: NextResponse };
+type Owned = { ok: true; lineId: number; stored: StoredDates } | { ok: false; response: NextResponse };
 
 async function loadOwnedLine(raw: string, userId: number): Promise<Owned> {
   const lineId = parseId(raw);
   if (lineId === null) return { ok: false, response: saError(400, "INVALID", "Invalid line id") };
   const line = await prisma.stockAuditLine.findUnique({
     where: { id: lineId },
-    select: { auditId: true, countedById: true, isRemoved: true },
+    select: {
+      auditId: true,
+      countedById: true,
+      isRemoved: true,
+      // the stored dates — a PATCH that omits one side is checked against them
+      mfgMonth: true,
+      mfgYear: true,
+      expiryMonth: true,
+      expiryYear: true,
+    },
   });
   if (!line || line.isRemoved) return { ok: false, response: saError(404, "NOT_FOUND", "Line not found") };
   if (line.countedById !== userId) {
@@ -26,7 +36,13 @@ async function loadOwnedLine(raw: string, userId: number): Promise<Owned> {
   }
   const load = await loadAuditForCount(line.auditId, { requireOpen: true });
   if (!load.ok) return { ok: false, response: load.response };
-  return { ok: true, lineId };
+  const stored: StoredDates = {
+    mfgMonth: line.mfgMonth,
+    mfgYear: line.mfgYear,
+    expiryMonth: line.expiryMonth,
+    expiryYear: line.expiryYear,
+  };
+  return { ok: true, lineId, stored };
 }
 
 /** PATCH — replace the line's SKU and qty (same body { material, qty,
@@ -43,7 +59,7 @@ export async function PATCH(req: Request, { params }: { params: { lineId: string
 
   const body = await readJson(req);
   if (body === null) return saError(400, "INVALID", "Invalid JSON body");
-  const prepared = await prepareLineWrite(body, "patch");
+  const prepared = await prepareLineWrite(body, "patch", owned.stored);
   if (!prepared.ok) return prepared.response;
 
   // Conditional on still-live and still-mine, so a removal racing this edit

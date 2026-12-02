@@ -24,7 +24,8 @@
 //
 // ⚠ EXPIRY IS TYPED, NEVER DERIVED. No "+24 months from mfg" helper here or
 // anywhere — see the mrn_line_batches.bestBefore* note in prisma/schema.prisma.
-// Expiry is not compared with mfg either: no such rule was decided.
+// When the row ends up with both, expiry must be LATER than mfg (owner,
+// 2026-12-02) — strictly, so the same month is refused. No CHECK holds this.
 
 export const STOCK_CONDITIONS = ["sound", "leaky", "damaged"] as const;
 export type StockCondition = (typeof STOCK_CONDITIONS)[number];
@@ -38,6 +39,14 @@ export interface LineFields {
   mfgYear?: number | null;
   expiryMonth?: number | null;
   expiryYear?: number | null;
+}
+
+/** A line's mfg / expiry as stored — what a PATCH that omits them keeps. */
+export interface StoredDates {
+  mfgMonth: number | null;
+  mfgYear: number | null;
+  expiryMonth: number | null;
+  expiryYear: number | null;
 }
 
 export type LineFieldsResult =
@@ -98,12 +107,15 @@ function readPair(body: Record<string, unknown>, mKey: string, yKey: string, lab
 /**
  * Validate the label fields of a body. `mode` decides what an ABSENT key
  * means: "create" → NULL, "patch" → leave it out (keep the stored value).
- * `now` is injectable for tests.
+ * `now` is injectable for tests. `stored` (patch only) is the line's current
+ * mfg / expiry, used for the expiry-after-mfg rule when the body leaves one
+ * side out.
  */
 export function parseLineFields(
   body: Record<string, unknown>,
   mode: "create" | "patch",
   now: Date = new Date(),
+  stored?: StoredDates,
 ): LineFieldsResult {
   const data: LineFields = {};
 
@@ -142,5 +154,26 @@ export function parseLineFields(
     data.expiryYear = null;
   }
 
+  // Expiry must be LATER than mfg (strictly — the same month is refused) when
+  // the row ends up with both. On a patch the side the body leaves out is the
+  // STORED one, so an edit that sends only expiry is still checked against
+  // the mfg already on the line.
+  const mfgIdx = monthIndex(
+    "mfgMonth" in data ? data.mfgMonth : stored?.mfgMonth,
+    "mfgYear" in data ? data.mfgYear : stored?.mfgYear,
+  );
+  const expIdx = monthIndex(
+    "expiryMonth" in data ? data.expiryMonth : stored?.expiryMonth,
+    "expiryYear" in data ? data.expiryYear : stored?.expiryYear,
+  );
+  if (mfgIdx !== null && expIdx !== null && expIdx <= mfgIdx) {
+    return { ok: false, field: "expiryMonth", message: "Expiry must be later than Mfg" };
+  }
+
   return { ok: true, data };
+}
+
+/** year * 12 + month, or null unless both are set. */
+function monthIndex(month: number | null | undefined, year: number | null | undefined): number | null {
+  return month != null && year != null ? year * 12 + month : null;
 }

@@ -29,7 +29,7 @@
 import type { NextResponse } from "next/server";
 import { validateQty } from "./calc";
 import { saError } from "./gate";
-import { parseLineFields, type LineFields } from "./line-fields";
+import { parseLineFields, type LineFields, type StoredDates } from "./line-fields";
 import { normaliseMaterial, resolveCatalogMaterial } from "./queries";
 
 export interface LineWriteData extends LineFields {
@@ -45,6 +45,8 @@ export type LineWrite = { ok: true; data: LineWriteData } | { ok: false; respons
 export async function prepareLineWrite(
   body: Record<string, unknown>,
   mode: "create" | "patch",
+  /** PATCH only — the line's current mfg / expiry, for the expiry-after-mfg rule. */
+  stored?: StoredDates,
 ): Promise<LineWrite> {
   const material = normaliseMaterial(body.material);
   if (material === null) {
@@ -68,7 +70,7 @@ export async function prepareLineWrite(
     return { ok: false, response: saError(400, "INVALID", "notInCatalog must be true or false") };
   }
 
-  const fields = parseLineFields(body, mode);
+  const fields = parseLineFields(body, mode, new Date(), stored);
   if (!fields.ok) {
     return {
       ok: false,
