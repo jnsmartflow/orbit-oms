@@ -244,29 +244,6 @@ export function labelDiff(before: LabelValues, after: LabelValues): Partial<Labe
   return out;
 }
 
-/** The current IST year and month. */
-export function istYearMonth(now: Date): { year: number; month: number } {
-  const idx = istMonthIndex(now);
-  const month = ((idx - 1) % 12) + 1;
-  return { year: (idx - month) / 12, month };
-}
-
-/** Picker years, oldest first. Mfg: this IST year − 5 … this year.
- *  Expiry: − 5 … + 5 (past years allowed, to record expired stock). */
-export function pickerYears(kind: "mfg" | "expiry", now: Date): number[] {
-  const { year } = istYearMonth(now);
-  const last = kind === "mfg" ? year : year + 5;
-  const out: number[] = [];
-  for (let y = year - 5; y <= last; y++) if (y >= YEAR_MIN && y <= YEAR_MAX) out.push(y);
-  return out;
-}
-
-/** The last mfg month selectable in `year` (12 unless it is the current IST year). */
-export function maxMfgMonth(year: number | null, now: Date): number {
-  const cur = istYearMonth(now);
-  return year === cur.year ? cur.month : 12;
-}
-
 /** Expired = the expiry month is BEFORE the current IST month (this month is
  *  not yet expired). False when no expiry is set. */
 export function isExpired(month: number | null, year: number | null, now: Date): boolean {

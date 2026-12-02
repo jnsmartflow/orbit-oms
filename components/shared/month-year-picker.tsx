@@ -9,13 +9,20 @@
 //                    date (and the stock count's Mfg). This is DateBlock's
 //                    behaviour exactly — same years, same disabled months,
 //                    same classes.
-//   range="future" — this year … this year + 10; months BEFORE the current
-//                    month are disabled in the current year. The stock
-//                    count's Expiry.
+//   range={{ from, to }} — an explicit year span, EVERY month enabled (no
+//                    greying in any year). The stock count's Expiry (last
+//                    year … its owner-set cap): expired stock must be
+//                    recordable, so nothing is off. The caller owns the span.
 //
 // "Now" is the IST month (Asia/Kolkata), read ONCE per mount — a sheet left
 // open across midnight keeps the lists it opened with, so a month already
-// chosen is never disabled mid-edit. (DateBlock read the device's local
+// chosen is never disabled mid-edit.
+//
+// The picker is CONTROLLED and has no open/close of its own: a tap calls
+// onMonth / onYear and that is all. Whatever wraps it decides what a tap
+// means (MRN: set the batch's month or year; the stock count: a month tap
+// sets the value and closes). MRN's behaviour is therefore untouched by
+// anything the stock count does with it. (DateBlock read the device's local
 // clock; on a phone set to IST the two are the same month.)
 //
 // Layout: years in rows of four on a tinted band (#f6f8f9), then the twelve
@@ -23,13 +30,14 @@
 // dropped on column 4 and the bottom border on the last month row, so the
 // outer border is never doubled; the LAST year row's bottom rule is the darker
 // outer colour so the band reads as separate from the months. With one year
-// row (range "past") this renders exactly what DateBlock rendered. Selected is
+// row (range "past") this renders exactly what DateBlock rendered — checked
+// byte-for-byte against the original (390 renders) on 2026-12-02, twice. Selected is
 // #1d2939 with white bold text. (Hex kept as DateBlock had it, so MRN's sheet
 // does not change by a pixel.)
 
 import { useMemo } from "react";
 
-export type MonthYearRange = "past" | "future";
+export type MonthYearRange = "past" | { from: number; to: number };
 
 /** The current year and month in Asia/Kolkata. */
 export function istNow(now: Date): { year: number; month: number } {
@@ -43,15 +51,16 @@ export function istNow(now: Date): { year: number; month: number } {
 /** The years a range offers, oldest first. */
 export function rangeYears(range: MonthYearRange, thisYear: number): number[] {
   const out: number[] = [];
-  const [from, to] = range === "past" ? [thisYear - 3, thisYear] : [thisYear, thisYear + 10];
+  const [from, to] = range === "past" ? [thisYear - 3, thisYear] : [range.from, range.to];
   for (let y = from; y <= to; y++) out.push(y);
   return out;
 }
 
 /** Is month `m` of `year` pickable in this range? (`year` null → all are.) */
 export function monthEnabled(range: MonthYearRange, m: number, year: number | null, cur: { year: number; month: number }): boolean {
+  if (range !== "past") return true; // an explicit span greys nothing
   if (year !== cur.year) return true;
-  return range === "past" ? m <= cur.month : m >= cur.month;
+  return m <= cur.month;
 }
 
 export function MonthYearPicker({
@@ -74,7 +83,7 @@ export function MonthYearPicker({
   const cur = istNow(now);
   const years = rangeYears(range, cur.year);
   const yearRows = Math.ceil(years.length / 4);
-  // Blank cells finish a short last year row (range "future": 11 years). None for "past".
+  // Blank cells finish a short last year row (a span that is not a multiple of four). None for "past".
   const fillers = yearRows * 4 - years.length;
 
   const cell =

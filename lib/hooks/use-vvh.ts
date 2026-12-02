@@ -3,57 +3,73 @@
 import { useEffect } from "react";
 
 /**
- * Write the visible viewport height into the `--vvh` CSS variable while
- * `active` — so a screen whose root is `height: var(--vvh, 100vh)` shrinks to
- * the area ABOVE the soft keyboard and its bottom-pinned footer sits just
- * above the keyboard (CLAUDE_UI §55, the `--vvh` keyboard fix).
+ * While `active`: write the visible viewport height into the `--vvh` CSS
+ * variable, and keep the PAGE ITSELF from scrolling — so a screen whose root
+ * is `height: var(--vvh, 100vh)` shrinks to the area above the soft keyboard,
+ * its bottom bar sits on top of the keyboard, and only its own inner area
+ * scrolls (CLAUDE_UI §55, the `--vvh` keyboard fix).
  *
- * THE MECHANISM IS /po's, lifted verbatim from app/po/po-page.tsx (its
+ * THE HEIGHT WRITE IS /po's, lifted from app/po/po-page.tsx (its
  * "Keyboard-aware viewport sizing" effect), minus the parts fused to that
- * page (its keyboardOpen state and focused-row refs). /po keeps its own copy —
- * this hook is NOT mounted there, and only one route is on screen at a time,
- * so the two writers never run together.
- *
+ * page. /po keeps its own copy — this hook is not mounted there, and only one
+ * route is on screen at a time, so the two writers never run together.
  *   • straight to documentElement.style, never React state (no render storm)
- *   • listens to BOTH visualViewport "resize" AND "scroll" — on an iOS
- *     standalone PWA the keyboard's final geometry arrives as a scroll/offset
- *     adjustment, so "resize" alone leaves the height at the pre-keyboard value
- *   • GUARDED: writes only when the measured height changes (a plain scroll
- *     is a no-op), the fix for the iPhone drift in eb3482b1
- *   • on a shrink (keyboard opening) the focused field is re-scrolled to the
- *     NEAREST edge, after the shrink — scrollIntoView only, no offset math (§22)
+ *   • visualViewport "resize" AND "scroll" — on an iOS standalone PWA the
+ *     keyboard's final geometry arrives as a scroll/offset adjustment
+ *   • GUARDED: writes only when the height changes (eb3482b1's iPhone drift)
  *
- * On deactivate / unmount the property is REMOVED, so `html { --vvh: 100vh }`
- * in app/globals.css is the value again for whatever renders next.
+ * THE PAGE LOCK is what /po gets for free and a shelled screen does not.
+ * /po's `<main>` IS the document and is exactly `var(--vvh)` tall, so the
+ * window has nothing to scroll. A screen inside RoleLayoutClient sits on a
+ * `min-h-screen … pb-[76px]` wrapper, so the document is TALLER than the
+ * phone and the window CAN scroll — and when an input near the bottom is
+ * focused, iOS scrolls it to reveal the field, carrying a `position: fixed`
+ * root (masthead and all) up under the status bar and leaving a blank band
+ * above the keyboard (owner's iPhone, 2026-12-02). So, while active:
+ *   • html + body get `overflow: hidden` (restored exactly on release)
+ *   • any window scroll that still happens (iOS focus-scroll ignores
+ *     overflow) is put back to 0 on the same visualViewport events
+ * No offset arithmetic, no translateY (UI §22).
+ *
+ * On release the `--vvh` property is REMOVED, so `html { --vvh: 100vh }` in
+ * app/globals.css is the value again for whatever renders next.
  */
 export function useVvh(active: boolean): void {
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     const vv = window.visualViewport;
-    const root = document.documentElement;
+    const html = document.documentElement;
+    const body = document.body;
+    const prev = { html: html.style.overflow, body: body.style.overflow };
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+
     let lastH = -1;
+    function pin(): void {
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+    }
     function update(): void {
+      pin();
       const h = vv ? vv.height : window.innerHeight;
       if (h === lastH) return;
-      const shrank = lastH !== -1 && h < lastH;
       lastH = h;
-      root.style.setProperty("--vvh", `${h}px`);
-      const el = document.activeElement;
-      if (shrank && el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) {
-        requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "auto" }));
-      }
+      html.style.setProperty("--vvh", `${h}px`);
     }
     update(); // sync write so --vvh has a value before first paint
     if (vv) {
       vv.addEventListener("resize", update);
       vv.addEventListener("scroll", update);
     }
+    window.addEventListener("scroll", pin);
     return () => {
       if (vv) {
         vv.removeEventListener("resize", update);
         vv.removeEventListener("scroll", update);
       }
-      root.style.removeProperty("--vvh");
+      window.removeEventListener("scroll", pin);
+      html.style.removeProperty("--vvh");
+      html.style.overflow = prev.html;
+      body.style.overflow = prev.body;
     };
   }, [active]);
 }

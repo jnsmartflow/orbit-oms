@@ -16,9 +16,7 @@ import {
   istMonthIndex,
   labelDiff,
   labelOf,
-  maxMfgMonth,
   parseLineFields,
-  pickerYears,
   type LineFields,
 } from "./line-fields";
 
@@ -177,22 +175,6 @@ test("labelDiff: only changed keys; a pair travels whole; clearing sends null", 
   assert.deepEqual(labelDiff(before, { ...before, condition: "sound" }), { condition: "sound" });
   assert.deepEqual(labelDiff(before, { ...before, mfgMonth: 7 }), { mfgMonth: 7, mfgYear: 2026 });
   assert.deepEqual(labelDiff(before, { ...before, expiryMonth: null, expiryYear: null }), { expiryMonth: null, expiryYear: null });
-});
-
-test("pickerYears: mfg = IST year −5…year; expiry = −5…+5", () => {
-  assert.deepEqual(pickerYears("mfg", NOW), [2021, 2022, 2023, 2024, 2025, 2026]);
-  assert.deepEqual(pickerYears("expiry", NOW), [2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031]);
-  // 31 Dec 20:00 UTC is already 1 Jan 2027 in IST
-  assert.equal(pickerYears("mfg", new Date("2026-12-31T20:00:00Z")).at(-1), 2027);
-  // every offered year passes the server's range
-  for (const y of pickerYears("expiry", NOW)) ok(parseLineFields({ expiryMonth: 1, expiryYear: y }, "create", NOW));
-});
-
-test("maxMfgMonth: current IST month in the current year, else 12", () => {
-  assert.equal(maxMfgMonth(2026, NOW), 12);
-  assert.equal(maxMfgMonth(2026, new Date("2026-07-10T00:00:00Z")), 7);
-  assert.equal(maxMfgMonth(2025, new Date("2026-07-10T00:00:00Z")), 12);
-  assert.equal(maxMfgMonth(null, new Date("2026-07-10T00:00:00Z")), 12);
 });
 
 test("isExpired: before the current IST month only", () => {
