@@ -43,9 +43,10 @@
 //     label" clears the pair (sent as null) and closes. A month and its year
 //     are therefore always set together — no half pair can be built here.
 //       Mfg    — range "past": this year − 3 … this year, future months off.
-//       Expiry — last year … EXPIRY_LAST_YEAR, NO month greyed out (expired
-//                stock must be recordable). A saved expiry before the
-//                current IST month shows a red "Expired" tag.
+//       Expiry — this year − 3 … EXPIRY_LAST_YEAR, four per row like Mfg,
+//                NO month greyed out (expired stock must be recordable).
+//                A saved expiry before the current IST month shows a red
+//                "Expired" tag.
 // 🔴 THE RULES ARE lib/stock-audit/line-fields.ts parseLineFields — the SAME
 // function the server runs (pairs, ranges, no future mfg, expiry later than
 // mfg). Submit is enabled only when it accepts the label.
@@ -89,8 +90,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
  * The LAST year the Expiry grid offers. 🔴 OWNER-SET CAP (2026-12-02), not a
  * rule of the data: the server and the database accept any expiry year
  * 2000…2100 (chk_sal_expiry_year). Raise it here when the owner says so.
- * The grid runs from LAST YEAR (IST) to this; once last year passes the cap
- * the grid shows last year alone rather than nothing.
+ * The grid runs from this IST year − 3 to this; once that start passes the
+ * cap the grid shows the start year alone rather than nothing.
  */
 const EXPIRY_LAST_YEAR = 2030;
 
@@ -146,9 +147,11 @@ export function CountCalculator({
   // midnight keeps the rules it opened with.
   const now = useMemo(() => new Date(), []);
   const thisYear = istNow(now).year;
+  // Expiry: this IST year − 3 … the cap (2023–2030 in 2026). The start moves
+  // with the year, as Mfg's does; four per row, like Mfg (two rows today).
   const expiryRange: MonthYearRange = {
-    from: thisYear - 1,
-    to: Math.max(EXPIRY_LAST_YEAR, thisYear - 1),
+    from: thisYear - 3,
+    to: Math.max(EXPIRY_LAST_YEAR, thisYear - 3),
   };
   const [touched, setTouched] = useState(false);
 
@@ -240,9 +243,6 @@ export function CountCalculator({
               // The saved month is highlighted only in its own year.
               month={shownYear === year ? month : null}
               year={shownYear}
-              // Expiry's span (last year … cap) fits one row, so the months
-              // stay in view; Mfg keeps MRN's four-year band.
-              yearsOneRow={which === "expiry"}
               onYear={(y) => setShownYear(y)}
               onMonth={(m) => {
                 setPair(which, m, shownYear);
