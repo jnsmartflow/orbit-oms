@@ -10,6 +10,7 @@ import {
 } from "@/lib/mrn/derive";
 import type { MrnBatchInput, MrnDetailLine } from "@/lib/mrn/types";
 import { useKeyboardOpen } from "@/lib/hooks/use-keyboard-open";
+import { MonthYearPicker } from "@/components/shared/month-year-picker";
 import { MAX_PHOTOS_PER_GROUP } from "@/lib/mrn/photo";
 import {
   DEFAULT_LINE_PHOTO_KIND,
@@ -526,7 +527,8 @@ export function LineSheet({
           ) : !split ? (
             <>
               <div className="mt-5">
-                <DateBlock
+                <MonthYearPicker
+                  range="past"
                   month={batches[0].mfgMonth}
                   year={batches[0].mfgYear}
                   onMonth={(m) => {
@@ -592,7 +594,8 @@ export function LineSheet({
                       so a split line cannot drift from a plain one. No caption
                       inside a card; the first card's caption would repeat on
                       every one. */}
-                  <DateBlock
+                  <MonthYearPicker
+                    range="past"
                     month={b.mfgMonth}
                     year={b.mfgYear}
                     onMonth={(m) => {
@@ -941,6 +944,11 @@ function StepButton({
  * must not be rebuilt from. The ALT frame in the new mock (a recent-months
  * shortcut row) is an idea for later and is deliberately NOT built.
  *
+ * 🔴 EXTRACTED 2026-12-02 → components/shared/month-year-picker.tsx
+ * (`MonthYearPicker range="past"`), shared with the stock count. MRN's
+ * behaviour is unchanged: same four years, same disabled months, same classes.
+ * The rationale below still governs MRN's use of it.
+ *
  * 🔴 THE RANGES ARE THE VALIDATION. Nothing downstream judges a year —
  * validateBatches deliberately declines to, and there is no DB constraint — so
  * this control is the guard:
@@ -964,89 +972,6 @@ function StepButton({
  * keeps the year list it opened with, which is right — re-deriving mid-edit
  * could disable a month he had already chosen.
  */
-function DateBlock({
-  month,
-  year,
-  onMonth,
-  onYear,
-}: {
-  month: number | null;
-  year: number | null;
-  onMonth: (m: number) => void;
-  onYear: (y: number) => void;
-}): React.JSX.Element {
-  const now = useMemo(() => new Date(), []);
-  const thisYear = now.getFullYear();
-  const thisMonth = now.getMonth() + 1;
-
-  const years = [thisYear - 3, thisYear - 2, thisYear - 1, thisYear];
-
-  // Only the CURRENT year can have unreachable months; any earlier year is
-  // wholly in the past, so all twelve are live.
-  const maxMonth = year === thisYear ? thisMonth : 12;
-
-  // Every cell: 46px, centred, tabular. The right border is dropped on column 4
-  // and the bottom border on the last row, so the outer border is never
-  // doubled.
-  const cell =
-    "h-[46px] flex items-center justify-center font-semibold tabular-nums border-r border-b border-[#e6eaee]";
-
-  return (
-    <div className="grid grid-cols-4 overflow-hidden rounded-[12px] border border-[#dfe3e8]">
-      {years.map((y, i) => {
-        const on = year === y;
-        return (
-          <button
-            key={y}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onYear(y)}
-            className={
-              cell +
-              " text-[14.5px] tracking-[0.01em] " +
-              // The year row's bottom rule is the DARKER outer colour, so the
-              // band reads as separated from the months rather than as a
-              // fourth month row.
-              "border-b-[#dfe3e8] " +
-              (i === 3 ? "border-r-0 " : "") +
-              (on ? "bg-[#1d2939] font-bold text-white" : "bg-[#f6f8f9] text-[#475467]")
-            }
-          >
-            {y}
-          </button>
-        );
-      })}
-
-      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
-        const on = month === m;
-        const disabled = m > maxMonth;
-        return (
-          <button
-            key={m}
-            type="button"
-            disabled={disabled}
-            aria-pressed={on}
-            aria-label={`Month ${m}`}
-            onClick={() => onMonth(m)}
-            className={
-              cell +
-              " text-[15.5px] " +
-              (m % 4 === 0 ? "border-r-0 " : "") +
-              (m >= 9 ? "border-b-0 " : "") +
-              (on
-                ? "bg-[#1d2939] font-bold text-white"
-                : disabled
-                  ? "cursor-not-allowed bg-[#fbfcfd] text-[#d6dade]"
-                  : "bg-white text-[#475467]")
-            }
-          >
-            {m}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 /** The one-line legend under the block. It earns its place on someone's first
  *  day — two rows of numbers with no headers are ambiguous until you have used

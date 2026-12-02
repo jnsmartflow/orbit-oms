@@ -74,6 +74,7 @@ import { readStoredCatalog, refreshCatalog } from "./catalog-store";
 import { readCachedAudit, readSentLines, writeCachedAudit, writeSentLines } from "./count-queue-store";
 import { CountSyncBanner } from "./count-sync-banner";
 import { useCountQueue, type ShownEntry } from "./use-count-queue";
+import { useVvh } from "@/lib/hooks/use-vvh";
 import { CountCalculator } from "./count-calculator";
 import { CountSearch, type PickedSku } from "./count-search";
 import { CountSubmitted } from "./count-submitted";
@@ -184,6 +185,8 @@ function StockCountScreen({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  // The entry screen's footer rides the keyboard: write --vvh while it is open.
+  useVvh(calc !== null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
@@ -472,7 +475,7 @@ function StockCountScreen({
       <CountCalculator
         key={
           calc.kind === "new"
-            ? `new-${calc.sku.material}`
+            ? `new-${resetKey}-${calc.sku.material}`
             : calc.kind === "edit"
               ? `edit-${calc.line.id}`
               : `queued-${calc.entry.clientId}`
@@ -564,7 +567,13 @@ function StockCountScreen({
     // `fixed inset-0`, not min-h-full — the CI / Picking reason (a fixed box
     // measures against the viewport, so the ground fills to the tab bar).
     // md:left-[72px] keeps the desktop sidebar rail uncovered.
-    <div className="fixed inset-0 flex flex-col overflow-hidden bg-ink-25 md:left-[72px] md:bg-ink-50">
+    // While the entry screen is open the root is sized to var(--vvh) (useVvh
+    // below — /po's mechanism), so its fixed footer sits just above the iOS
+    // keyboard. `bottom: auto` lets the height win over inset-0's bottom.
+    <div
+      className="fixed inset-0 flex flex-col overflow-hidden bg-ink-25 md:left-[72px] md:bg-ink-50"
+      style={calc !== null ? { height: "var(--vvh, 100vh)", bottom: "auto" } : undefined}
+    >
       <div className="md:hidden">
         <ModuleMobileHeader
           title={title}
