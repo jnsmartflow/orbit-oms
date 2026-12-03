@@ -25,6 +25,7 @@ Commits on `main`, oldest first (checked with `git log --oneline`, 2026-12-02):
 | `3cc457ea` | stock audit desk: condition split, ledger label columns, XLS (v27.82) |
 | `324311fb` | stock audit: per-counter count sequence (desk + phone) and XLS Lines sheet |
 | `c337bdf2` | stock count: expiry years this year-3 .. 2030, four per row |
+| `37c9ef6c` | stock count: optional batch code after Expiry (Schema v27.83) — added 2026-12-03, see §11 |
 
 Every commit the gate named was found; none is NOT FOUND.
 
@@ -248,6 +249,68 @@ All of this lives in `components/stock-audit/count-calculator.tsx`. The header c
   Do not revert.
 - 2026-12-02 — Removed lines first kept their seq number. Now they get no number, so phone and
   desk always match. Do not revert.
+
+---
+
+## 11. Batch code (2026-12-03)
+
+Commit `37c9ef6c` (2026-12-03), Schema **v27.83**. Smart Flow ran the SQL in the Supabase SQL
+Editor and it was read back by read-only SELECT the same day. The record is the v27.83 entry of
+the §7 chain in `docs/CLAUDE_CORE.md`. No `sql/` file was committed.
+
+- **Column:** `stock_audit_lines."batchCode"` text, nullable (Prisma `batchCode String?`).
+- **Constraint**, verbatim from CORE:
+
+  ```
+  chk_sal_batch_code CHECK ((("batchCode" IS NULL) OR ((length("batchCode") >= 1) AND (length("batchCode") <= 30))))
+  ```
+
+- The table now has 20 columns, 16 constraints and 6 indexes. `batchCode` was NULL on all
+  2,699 live lines; no backfill was run.
+
+**Owner decisions**
+
+- The batch code is optional.
+- It is typed free text, in a box right after Expiry on the entry screen.
+- It is trimmed and then UPPERCASED. Blank after the trim saves NULL. At most 30 characters;
+  more is refused with 400 INVALID (field `batchCode`).
+- It is blank again after each Submit, as the dates are. An edit opens with the saved value.
+
+**One owner for the cleanup:** `normaliseBatchCode` in `lib/stock-audit/line-fields.ts`.
+- The server reaches it only through `parseLineFields`, which `prepareLineWrite`
+  (`lib/stock-audit/line-write.ts`) calls. No route touches `batchCode` itself.
+- The phone uses the same function on the entry screen, and through `labelOf` when it reads
+  queued entries and stored lines back.
+- The server is the authority.
+
+**Same rules as mfg / expiry (§4):**
+- POST without the key saves NULL. Entries queued on phones before the deploy still save.
+- PATCH without the key keeps the stored value. An explicit null clears it.
+- The `clientId` replay check is still the first thing POST does.
+- It is the sixth `LabelValues` field, so the queue, `labelDiff` and old saved queues pick it up
+  with no extra code. An old entry without it loads and sends with NULL.
+
+**Where it shows**
+
+- Phone, Submitted tab: "Batch {code}" after Mfg / Exp. Hidden when there is no code.
+- Phone, entry bottom bar summary line: "· B {code}", last on the line. The line truncates, so on
+  a narrow phone with long dates the code may be cut off.
+- Desk: a Batch column after Expiry in the SKU ledger and in the full counter sequence ("—" when
+  there is no code). The Before / after panel is unchanged (`SeqTable` `showBatch`).
+- XLS: the **Lines sheet only**, a "Batch code" column right after Expiry.
+  - It is a TEXT cell, so `0801` keeps its leading zero. No code gives an empty cell.
+  - The sort is unchanged.
+- **Sheet 1 "Stock count" is unchanged**, because one SKU can have many batches. A per-SKU row
+  has no single batch to show.
+
+**Keyboard:** focusing the box scrolls only the middle area (again after the keyboard shrinks
+`--vvh`), so the box sits above the bottom bar. The page lock in `lib/hooks/use-vvh.ts` was not
+touched.
+
+**Verification:**
+- `test:stock-audit` passes 103/103 (12 new).
+- `npx tsc --noEmit` passes.
+- No screen was viewed (no login). The owner's phone hand-test is the check.
 
 ---
 
