@@ -6,7 +6,7 @@
 //
 // LAYOUT (owner, 2026-12-02, after three iPhone tests):
 //   • a SCROLLING middle — "✕ Change SKU" (Cancel), SKU card → Condition →
-//     Mfg → Expiry. The label comes first so a counter working down the
+//     Mfg → Expiry → Batch code (v27.83). The label comes first so a counter working down the
 //     screen cannot skip it.
 //   • a SHORT fixed bottom bar, two rows, so with the keyboard up the middle
 //     still shows what was picked:
@@ -47,21 +47,30 @@
 //                NO month greyed out (expired stock must be recordable).
 //                A saved expiry before the current IST month shows a red
 //                "Expired" tag.
+//   · Batch code (v27.83) — optional text box after Expiry: capitals, no
+//     autocorrect / spellcheck, max 30, one line. Shown upper-case as typed
+//     (CSS); the value sent is normaliseBatchCode's (trim + UPPER, blank →
+//     null) — the server runs the same function and is the authority.
+//     Focusing it scrolls ONLY the middle area (again once the keyboard has
+//     shrunk --vvh) so the box sits above the bottom bar; the page lock in
+//     lib/hooks/use-vvh.ts is untouched.
 // 🔴 THE RULES ARE lib/stock-audit/line-fields.ts parseLineFields — the SAME
 // function the server runs (pairs, ranges, no future mfg, expiry later than
 // mfg). Submit is enabled only when it accepts the label.
 //
 // Every value comes from the props at MOUNT: the shell remounts this screen
-// for each new count (condition Sound, dates blank) and for each edit (the
-// saved values).
+// for each new count (condition Sound, dates and batch blank) and for each
+// edit (the saved values).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { validateQty } from "@/lib/stock-audit/calc";
 import {
+  BATCH_CODE_MAX,
   STOCK_CONDITIONS,
   isExpired,
+  normaliseBatchCode,
   parseLineFields,
   type LabelValues,
   type StockCondition,
@@ -99,6 +108,21 @@ const EXPIRY_LAST_YEAR = 2030;
 function shownValue(month: number | null, year: number | null): string {
   if (month !== null && year !== null) return `${MONTHS[month - 1]} ${year}`;
   return "Tap to pick";
+}
+
+/** Scroll the MIDDLE area (only) so `field` sits inside it, above the bottom
+ *  bar. scrollBy on the scroll container — never scrollIntoView, which would
+ *  also move the window (useVvh's page lock must stay its only owner). */
+function bringIntoArea(area: HTMLElement | null, field: HTMLElement | null): void {
+  if (!area || !field) return;
+  const a = area.getBoundingClientRect();
+  const f = field.getBoundingClientRect();
+  const PAD = 8;
+  let delta = 0;
+  if (f.bottom > a.bottom - PAD) delta = f.bottom - (a.bottom - PAD);
+  // Never push the field's own row above the top edge.
+  if (f.top - delta < a.top + PAD) delta = f.top - (a.top + PAD);
+  if (delta !== 0) area.scrollBy({ top: delta, behavior: "smooth" });
 }
 
 /** The SKU being counted. */
@@ -140,6 +164,9 @@ export function CountCalculator({
 }: Props): React.JSX.Element {
   const [qty, setQty] = useState(initialQty);
   const [label, setLabel] = useState<LabelValues>(initialLabel);
+  /** v27.83 — the batch box as typed; normalised only when read (below). */
+  const [batchText, setBatchText] = useState<string>(initialLabel.batchCode ?? "");
+  const [batchFocused, setBatchFocused] = useState(false);
   const [open, setOpen] = useState<Which | null>(null);
   /** The year the open grid is showing — not saved until a month is tapped. */
   const [shownYear, setShownYear] = useState<number>(0);
@@ -161,29 +188,45 @@ export function CountCalculator({
   // window (the page lock in lib/hooks/use-vvh.ts must stay the only owner).
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fieldRefs = useRef<Record<Which, HTMLDivElement | null>>({ mfg: null, expiry: null });
+  const batchRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (open === null) return;
-    const raf = requestAnimationFrame(() => {
-      const area = scrollRef.current;
-      const field = fieldRefs.current[open];
-      if (!area || !field) return;
-      const a = area.getBoundingClientRect();
-      const f = field.getBoundingClientRect();
-      const PAD = 8;
-      let delta = 0;
-      if (f.bottom > a.bottom - PAD) delta = f.bottom - (a.bottom - PAD);
-      // Never push the field's own row above the top edge.
-      if (f.top - delta < a.top + PAD) delta = f.top - (a.top + PAD);
-      if (delta !== 0) area.scrollBy({ top: delta, behavior: "smooth" });
-    });
+    const raf = requestAnimationFrame(() => bringIntoArea(scrollRef.current, fieldRefs.current[open]));
     return () => cancelAnimationFrame(raf);
   }, [open]);
+
+  // Batch box focused: bring it into the middle area now, and again whenever
+  // the visual viewport shrinks (the keyboard opening resizes --vvh, so the
+  // middle area gets shorter AFTER the focus). Middle area only — the window
+  // stays pinned by useVvh.
+  useEffect(() => {
+    if (!batchFocused) return;
+    let raf = requestAnimationFrame(() => bringIntoArea(scrollRef.current, batchRef.current));
+    const again = (): void => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => bringIntoArea(scrollRef.current, batchRef.current));
+    };
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    vv?.addEventListener("resize", again);
+    // Fallback for a browser without visualViewport events: after the keyboard animation.
+    const t = window.setTimeout(again, 350);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+      vv?.removeEventListener("resize", again);
+    };
+  }, [batchFocused]);
 
   const result = validateQty(qty);
   const shownError = touched && !result.ok ? result.message : "";
 
-  // The server's own rule set, on the whole label.
-  const parsed = parseLineFields({ ...label }, "create", now);
+  // The label as it will be sent: the batch box through the ONE normaliser.
+  const batch = normaliseBatchCode(batchText);
+  const fullLabel: LabelValues = { ...label, batchCode: batch.ok ? batch.value : null };
+  // The server's own rule set, on the whole label (batch as typed, so a bad
+  // one shows its reason here instead of vanishing).
+  const parsed = parseLineFields({ ...label, batchCode: batchText }, "create", now);
   const labelError =
     requireCondition && label.condition === null ? "Pick a condition" : parsed.ok ? "" : parsed.message;
   const canSubmit = result.ok && labelError === "" && !busy;
@@ -191,7 +234,7 @@ export function CountCalculator({
   function submit(): void {
     setTouched(true);
     if (!canSubmit) return;
-    onSubmit(qty, label);
+    onSubmit(qty, fullLabel);
   }
 
   function setPair(which: Which, month: number | null, year: number | null): void {
@@ -313,6 +356,43 @@ export function CountCalculator({
 
         {dateField("mfg", "Mfg", "past")}
         {dateField("expiry", "Expiry", expiryRange)}
+
+        {/* v27.83 — batch code, optional, typed. */}
+        <div className="mt-5" ref={batchRef}>
+          <label htmlFor="sc-batch" className="mb-2 block text-[13px] text-ink-500">
+            Batch code (optional)
+          </label>
+          <input
+            id="sc-batch"
+            type="text"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={BATCH_CODE_MAX}
+            enterKeyHint="done"
+            placeholder="Leave blank if none"
+            value={batchText}
+            onFocus={() => {
+              setOpen(null);
+              setBatchFocused(true);
+            }}
+            onBlur={() => setBatchFocused(false)}
+            onChange={(e) => setBatchText(e.target.value.replace(/[\r\n]/g, ""))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            className={cn(
+              // 16px+: no iOS zoom on focus. Upper-case shown by CSS so the caret never jumps.
+              "h-12 w-full rounded-[10px] border border-ink-100 bg-white px-3 font-mono text-[16px] font-semibold uppercase text-ink-900 outline-none",
+              "placeholder:font-sans placeholder:font-normal placeholder:normal-case placeholder:text-ink-400",
+              "focus:border-brand-600 focus:ring-2 focus:ring-brand-100",
+            )}
+          />
+        </div>
       </div>
 
       {/* The bottom bar — summary line, then Qty + Submit. Never scrolls; rides the keyboard. */}
@@ -320,7 +400,7 @@ export function CountCalculator({
         className="flex flex-none flex-col gap-2 border-t border-ink-100 bg-white px-4 pt-2"
         style={{ paddingBottom: "max(env(safe-area-inset-bottom, 0px), 10px)" }}
       >
-        <SummaryLine label={label} now={now} />
+        <SummaryLine label={fullLabel} now={now} />
 
         {/* Why Submit is off (a label reason, or a qty the box refused), or why the save failed. */}
         {(error || labelError || shownError) && (
@@ -371,7 +451,8 @@ export function CountCalculator({
   );
 }
 
-/** One line: the condition chip in its colour, then Mfg and Exp. Truncates. */
+/** One line: the condition chip in its colour, then Mfg, Exp and (v27.83)
+ *  "B {code}" when there is one. Truncates — never wraps. */
 function SummaryLine({ label, now }: { label: LabelValues; now: Date }): React.JSX.Element {
   const mfg = label.mfgMonth !== null && label.mfgYear !== null ? `${MONTHS[label.mfgMonth - 1]} ${label.mfgYear}` : "—";
   const exp =
@@ -391,6 +472,12 @@ function SummaryLine({ label, now }: { label: LabelValues; now: Date }): React.J
         {" · "}
         Exp <span className={cn("font-semibold", expired ? "text-danger-text" : "text-ink-900")}>{exp}</span>
         {expired && <span className="text-danger-text"> · Expired</span>}
+        {/* v27.83 — last, so the one-line truncate cuts it first. */}
+        {label.batchCode && (
+          <>
+            {" · "}B <span className="font-mono font-semibold text-ink-900">{label.batchCode}</span>
+          </>
+        )}
       </span>
     </div>
   );

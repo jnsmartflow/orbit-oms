@@ -20,7 +20,8 @@
 //     column of the rows SHOWN (search filters them) with summary.ts sumRows —
 //     the per-SKU numbers themselves come from queries.ts, never re-added here.
 //   • Ledger: Counted by · Condition (chip, "—" when NULL) · Mfg · Expiry
-//     ("Expired" in danger when before the current IST month) · Qty · Time.
+//     ("Expired" in danger when before the current IST month) · Batch
+//     (v27.83, mono, "—" when null) · Qty · Time.
 //
 // COUNT SEQUENCE (2026-12-02): the ledger is in count order (queries.ts via
 // lib/stock-audit/sequence.ts) and each entry has "Before / after ›"; the
@@ -191,13 +192,14 @@ export function LedgerTable({
   const now = new Date();
   return (
     <Table
-      widths={["19%", "11%", "10%", "15%", "9%", "20%", "16%"]}
+      widths={["17%", "10%", "9%", "14%", "11%", "8%", "17%", "14%"]}
       head={
         <tr>
           <th className={TH}>Counted by</th>
           <th className={TH}>Condition</th>
           <th className={TH}>Mfg</th>
           <th className={TH}>Expiry</th>
+          <th className={TH}>Batch</th>
           <th className={cn(TH, "text-right")}>Qty</th>
           <th className={TH}>Time</th>
           <th className={TH} />
@@ -205,7 +207,7 @@ export function LedgerTable({
       }
     >
       {ledger.rows.length === 0 ? (
-        <EmptyRow cols={7} text="Nobody has counted this SKU yet" />
+        <EmptyRow cols={8} text="Nobody has counted this SKU yet" />
       ) : (
         ledger.rows.map((r) => {
           const mfg = monthYear(r.mfgMonth, r.mfgYear);
@@ -222,6 +224,7 @@ export function LedgerTable({
                 {exp ?? "—"}
                 {expired && <span className="ml-1 font-semibold">Expired</span>}
               </td>
+              <td className={cn(TD, r.batchCode ? cn(MONO, "text-ink-900") : "text-ink-400")}>{r.batchCode ?? "—"}</td>
               <td className={cn(TD, NUM, "text-ink-900")}>{fmtPcs(r.qty)}</td>
               {/* v27.80: the phone's count time (an offline entry can arrive
                   later); lines saved before v27.80 fall back to createdAt. */}
@@ -240,7 +243,7 @@ export function LedgerTable({
         })
       )}
       <tr className="bg-ink-25">
-        <td className={cn(TD, "font-semibold text-ink-900")} colSpan={4}>
+        <td className={cn(TD, "font-semibold text-ink-900")} colSpan={5}>
           Total
         </td>
         <td className={cn(TD, NUM, "font-semibold text-ink-900")}>{fmtPcs(ledger.qty)}</td>

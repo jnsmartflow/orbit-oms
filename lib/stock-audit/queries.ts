@@ -92,6 +92,7 @@ const LINE_SELECT = {
   mfgYear: true,
   expiryMonth: true,
   expiryYear: true,
+  batchCode: true,
   createdAt: true,
   updatedAt: true,
   isRemoved: true,
@@ -112,26 +113,30 @@ type LineRow = {
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  batchCode: string | null;
   createdAt: Date;
   updatedAt: Date;
   isRemoved: boolean;
 };
 
-/** The five v27.82 label fields, row → wire. A stored condition outside the
- *  vocabulary cannot exist (chk_sal_condition); null-safe anyway. */
+/** The label fields, row → wire: the five of v27.82 plus batchCode (v27.83).
+ *  A stored condition outside the vocabulary cannot exist (chk_sal_condition);
+ *  null-safe anyway. */
 function labelFields(r: {
   condition: string | null;
   mfgMonth: number | null;
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
-}): Pick<CountLine, "condition" | "mfgMonth" | "mfgYear" | "expiryMonth" | "expiryYear"> {
+  batchCode: string | null;
+}): Pick<CountLine, "condition" | "mfgMonth" | "mfgYear" | "expiryMonth" | "expiryYear" | "batchCode"> {
   return {
     condition: isStockCondition(r.condition) ? r.condition : null,
     mfgMonth: r.mfgMonth,
     mfgYear: r.mfgYear,
     expiryMonth: r.expiryMonth,
     expiryYear: r.expiryYear,
+    batchCode: r.batchCode,
   };
 }
 
@@ -369,6 +374,7 @@ export async function getSkuLedger(auditId: number, material: string): Promise<S
       mfgYear: true,
       expiryMonth: true,
       expiryYear: true,
+      batchCode: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -478,6 +484,7 @@ export async function getCounterSequence(auditId: number, userId: number): Promi
       mfgYear: true,
       expiryMonth: true,
       expiryYear: true,
+      batchCode: true,
       countedAt: true,
       createdAt: true,
       isRemoved: true,
@@ -533,6 +540,7 @@ export async function getLineRows(auditId: number): Promise<StockAuditLineRow[]>
       mfgYear: true,
       expiryMonth: true,
       expiryYear: true,
+      batchCode: true,
       countedAt: true,
       createdAt: true,
       countedBy: { select: { name: true } },

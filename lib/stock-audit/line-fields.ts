@@ -26,12 +26,22 @@
 // anywhere — see the mrn_line_batches.bestBefore* note in prisma/schema.prisma.
 // When the row ends up with both, expiry must be LATER than mfg (owner,
 // 2026-12-02) — strictly, so the same month is refused. No CHECK holds this.
+//
+// BATCH CODE (v27.83, 2026-12-03): optional free text typed off the label.
+// normaliseBatchCode is the ONE normaliser: trim, then UPPER-case; blank → NULL;
+// more than BATCH_CODE_MAX characters → refused. Mirrors the live CHECK
+//   chk_sal_batch_code  "batchCode" IS NULL OR length 1…30
+// Same absent / null meaning as the other label fields (create → NULL, patch →
+// kept; explicit null → cleared). Never a number — "0801" keeps its zero.
 
 export const STOCK_CONDITIONS = ["sound", "leaky", "damaged"] as const;
 export type StockCondition = (typeof STOCK_CONDITIONS)[number];
 
 export const YEAR_MIN = 2000;
 export const YEAR_MAX = 2100;
+/** chk_sal_batch_code — at most 30 characters (Postgres length(), so counted
+ *  in characters, not UTF-16 units). */
+export const BATCH_CODE_MAX = 30;
 
 export interface LineFields {
   condition?: StockCondition | null;
@@ -39,6 +49,8 @@ export interface LineFields {
   mfgYear?: number | null;
   expiryMonth?: number | null;
   expiryYear?: number | null;
+  /** v27.83 — trimmed + upper-cased, never blank. */
+  batchCode?: string | null;
 }
 
 /** A line's mfg / expiry as stored — what a PATCH that omits them keeps. */
@@ -73,6 +85,24 @@ export function istMonthIndex(now: Date): number {
   const y = Number(parts.find((p) => p.type === "year")?.value);
   const m = Number(parts.find((p) => p.type === "month")?.value);
   return y * 12 + m;
+}
+
+export type BatchCodeResult = { ok: true; value: string | null } | { ok: false; message: string };
+
+/**
+ * The ONE batch-code normaliser (server and phone): null → null; a string is
+ * trimmed and UPPER-cased; blank after the trim → null; over BATCH_CODE_MAX
+ * characters → refused. Anything that is not a string or null is refused.
+ */
+export function normaliseBatchCode(raw: unknown): BatchCodeResult {
+  if (raw === null) return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false, message: "Batch code must be text" };
+  const v = raw.trim().toUpperCase();
+  if (v === "") return { ok: true, value: null };
+  if (Array.from(v).length > BATCH_CODE_MAX) {
+    return { ok: false, message: `Batch code must be ${BATCH_CODE_MAX} characters or fewer` };
+  }
+  return { ok: true, value: v };
 }
 
 type PairResult =
@@ -154,6 +184,15 @@ export function parseLineFields(
     data.expiryYear = null;
   }
 
+  // Batch code (v27.83) — free text, normalised here and nowhere else.
+  if ("batchCode" in body && body.batchCode !== undefined) {
+    const b = normaliseBatchCode(body.batchCode);
+    if (!b.ok) return { ok: false, field: "batchCode", message: b.message };
+    data.batchCode = b.value;
+  } else if (mode === "create") {
+    data.batchCode = null;
+  }
+
   // Expiry must be LATER than mfg (strictly — the same month is refused) when
   // the row ends up with both. On a patch the side the body leaves out is the
   // STORED one, so an edit that sends only expiry is still checked against
@@ -182,13 +221,15 @@ function monthIndex(month: number | null | undefined, year: number | null | unde
 // Kept here, beside the rules, so the phone's pickers and the server can never
 // disagree about a range or a month.
 
-/** The five label fields as the phone holds them — every one always present. */
+/** The label fields as the phone holds them — every one always present.
+ *  v27.83 adds batchCode (the sixth). */
 export interface LabelValues {
   condition: StockCondition | null;
   mfgMonth: number | null;
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  batchCode: string | null;
 }
 
 export const EMPTY_LABEL: LabelValues = {
@@ -197,6 +238,7 @@ export const EMPTY_LABEL: LabelValues = {
   mfgYear: null,
   expiryMonth: null,
   expiryYear: null,
+  batchCode: null,
 };
 
 function intOrNull(v: unknown, min: number, max: number): number | null {
@@ -205,7 +247,7 @@ function intOrNull(v: unknown, min: number, max: number): number | null {
 
 /**
  * Read the label fields off anything — a server line, a queued entry, or an
- * OLD copy saved on the phone before v27.82 that has none of the keys. A
+ * OLD copy saved on the phone before v27.82 / v27.83 that lacks the keys. A
  * missing or malformed value is EMPTY (null), never an error.
  */
 export function labelOf(src: unknown): LabelValues {
@@ -219,12 +261,15 @@ export function labelOf(src: unknown): LabelValues {
   let expiryMonth = intOrNull(o.expiryMonth, 1, 12);
   let expiryYear = intOrNull(o.expiryYear, YEAR_MIN, YEAR_MAX);
   if (expiryMonth === null || expiryYear === null) expiryMonth = expiryYear = null;
+  // A batch code that would not pass the server reads as empty too.
+  const batch = normaliseBatchCode(o.batchCode ?? null);
   return {
     condition: isStockCondition(o.condition) ? o.condition : null,
     mfgMonth,
     mfgYear,
     expiryMonth,
     expiryYear,
+    batchCode: batch.ok ? batch.value : null,
   };
 }
 
@@ -241,6 +286,7 @@ export function labelDiff(before: LabelValues, after: LabelValues): Partial<Labe
     out.expiryMonth = after.expiryMonth;
     out.expiryYear = after.expiryYear;
   }
+  if (before.batchCode !== after.batchCode) out.batchCode = after.batchCode;
   return out;
 }
 

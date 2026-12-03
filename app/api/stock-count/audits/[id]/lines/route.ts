@@ -41,7 +41,8 @@ function isClientIdCollision(err: unknown): boolean {
 /**
  * POST — add one line. Body: { material, qty, notInCatalog?, clientId?,
  * userId?, countedAt?, condition?, mfgMonth?, mfgYear?, expiryMonth?,
- * expiryYear? } — the five label fields (v27.82) are OPTIONAL: absent → NULL,
+ * expiryYear?, batchCode? } — the label fields (five of v27.82 + batchCode,
+ * v27.83) are OPTIONAL: absent → NULL,
  * so entries queued on a phone before v27.82 still save (line-fields.ts) — qty is ONE whole number of pieces, 1…int4 max
  * (lib/stock-audit/calc.ts validateQty; v27.79).
  *

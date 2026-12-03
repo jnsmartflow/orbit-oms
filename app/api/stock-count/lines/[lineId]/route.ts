@@ -48,7 +48,8 @@ async function loadOwnedLine(raw: string, userId: number): Promise<Owned> {
 /** PATCH — replace the line's SKU and qty (same body { material, qty,
  *  notInCatalog? } and rules as POST). The phone sends the line's own
  *  material, so its Edit changes the qty only. Returns { line }.
- *  Label fields (v27.82) — condition, mfgMonth/Year, expiryMonth/Year: a key
+ *  Label fields (v27.82) — condition, mfgMonth/Year, expiryMonth/Year, and
+ *  batchCode (v27.83): a key
  *  ABSENT from the body KEEPS the stored value; present as null CLEARS it
  *  (prepareLineWrite "patch" mode). An edit sending only qty leaves them alone. */
 export async function PATCH(req: Request, { params }: { params: { lineId: string } }): Promise<NextResponse> {

@@ -13,6 +13,9 @@
 // at (lib/stock-audit/sequence.ts compareSeq — countedAt, else createdAt, then
 // id). A blank is an EMPTY cell (null in the array → no cell). No sequence
 // number here, by the owner's spec. Sheet 1 is untouched by it.
+// v27.83 (2026-12-03): "Batch code" right after Expiry — a TEXT cell (the code
+// is a JS string, so "0801" keeps its leading zero; never Number() it), an
+// EMPTY cell when null. Sort unchanged. Sheet 1 unchanged.
 //
 // ═══════════════════════════════════════════════════════════════════════════
 // 🔴 SERVER-ONLY, AND THAT IS STRUCTURAL — NOT A STYLE PREFERENCE.
@@ -77,6 +80,8 @@ export interface StockAuditLineRow {
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  /** v27.83 — trimmed, upper-cased; null when none was typed. */
+  batchCode: string | null;
   countedByName: string;
   /** ISO; null on lines saved before v27.80 (createdAt stands in). */
   countedAt: string | null;
@@ -91,6 +96,7 @@ const LINE_COLUMNS: { header: string; width: number }[] = [
   { header: "Condition", width: 11 },
   { header: "Mfg", width: 10 },
   { header: "Expiry", width: 10 },
+  { header: "Batch code", width: 14 },
   { header: "Counted by", width: 20 },
   { header: "Counted at", width: 17 },
 ];
@@ -169,6 +175,7 @@ export function buildStockAuditWorkbook(
       r.condition ? CONDITION_TEXT[r.condition] : null,
       monthYear(r.mfgMonth, r.mfgYear),
       monthYear(r.expiryMonth, r.expiryYear),
+      r.batchCode, // text — leading zeros kept; null → empty cell
       r.countedByName,
       fmtCountedAt(r.countedAt ?? r.createdAt),
     ]);

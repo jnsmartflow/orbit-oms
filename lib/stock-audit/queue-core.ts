@@ -41,8 +41,9 @@ export interface EntryFail {
 }
 
 /**
- * v27.82: an entry also carries the five label fields (LabelValues —
- * condition, mfg, expiry). An entry stored BEFORE v27.82 has none of them;
+ * v27.82: an entry also carries the label fields (LabelValues —
+ * condition, mfg, expiry; v27.83 adds batchCode). An entry stored BEFORE
+ * v27.82 / v27.83 lacks them;
  * reviveQueue fills them in as null (labelOf), so it still passes the shape
  * check and still sends — the server stores NULL for each. The label fields
  * are NEVER part of the shape check: a bad one must not drop the count.

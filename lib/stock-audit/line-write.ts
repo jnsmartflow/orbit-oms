@@ -25,6 +25,12 @@
 // (PATCH) → the key is left out of the data, so the stored value stays and an
 // edit that sends only the qty never touches them. Present as null → cleared.
 // material and qty stay REQUIRED in both modes (the phone always sends both).
+//
+// BATCH CODE (v27.83, 2026-12-03): the sixth label field, same absent / null
+// rules. Trimmed + UPPER-cased, blank → NULL, > 30 chars → 400 INVALID
+// (field "batchCode"). The normaliser is line-fields.ts normaliseBatchCode,
+// reached only through parseLineFields below — this function is the server's
+// one door for it; no route touches batchCode itself.
 
 import type { NextResponse } from "next/server";
 import { validateQty } from "./calc";

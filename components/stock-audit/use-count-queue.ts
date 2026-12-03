@@ -65,7 +65,7 @@ export interface EnqueueInput {
   inCatalog: boolean;
   skuDescription: string | null;
   skuPack: string | null;
-  /** v27.82 — condition, mfg, expiry. */
+  /** v27.82 — condition, mfg, expiry; v27.83 — batch code. */
   label: LabelValues;
 }
 
@@ -236,6 +236,8 @@ export function useCountQueue({ userId, audit, onSent, onDrained, onAuditClosed,
           mfgYear: e0.mfgYear,
           expiryMonth: e0.expiryMonth,
           expiryYear: e0.expiryYear,
+          // v27.83 — null on an entry queued before it (reviveQueue / labelOf).
+          batchCode: e0.batchCode,
         });
         const outcome = classifySend(r.ok ? { ok: true } : { ok: false, code: r.error.code, message: r.error.message });
         update(d0.auditId, d0.auditNumber, (d) => applyOutcome(d, e0.clientId, outcome));

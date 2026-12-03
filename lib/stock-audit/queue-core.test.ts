@@ -26,6 +26,7 @@ import {
   type QueueDoc,
 } from "./queue-core";
 import type { CountLine } from "./types";
+import { parseLineFields } from "./line-fields";
 
 const ID = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -63,6 +64,7 @@ function line(id: number, clientId: string | null, isRemoved = false): CountLine
     mfgYear: null,
     expiryMonth: null,
     expiryYear: null,
+    batchCode: null,
     createdAt: "2026-11-04T09:00:00.000Z",
     updatedAt: "2026-11-04T09:00:00.000Z",
     isRemoved,
@@ -239,8 +241,8 @@ test("banner", () => {
 
 // ── v27.82 label fields ─────────────────────────────────────────────────────
 
-const LABEL = { condition: "leaky" as const, mfgMonth: 6, mfgYear: 2026, expiryMonth: 5, expiryYear: 2028 };
-const NO_LABEL = { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null };
+const LABEL = { condition: "leaky" as const, mfgMonth: 6, mfgYear: 2026, expiryMonth: 5, expiryYear: 2028, batchCode: "0801A" };
+const NO_LABEL = { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null, batchCode: null };
 
 test("reviveQueue: an entry stored BEFORE v27.82 (no label keys) is kept, label empty", () => {
   const old = {
@@ -282,6 +284,48 @@ test("editEntry: qty + label rewritten on the phone copy; no label arg keeps the
   assert.deepEqual(labelOfEntry(d.entries[0]), { ...LABEL, condition: "sound", expiryMonth: null, expiryYear: null });
 });
 
-function labelOfEntry(e: { condition: unknown; mfgMonth: unknown; mfgYear: unknown; expiryMonth: unknown; expiryYear: unknown }) {
-  return { condition: e.condition, mfgMonth: e.mfgMonth, mfgYear: e.mfgYear, expiryMonth: e.expiryMonth, expiryYear: e.expiryYear };
+function labelOfEntry(e: { condition: unknown; mfgMonth: unknown; mfgYear: unknown; expiryMonth: unknown; expiryYear: unknown; batchCode: unknown }) {
+  return { condition: e.condition, mfgMonth: e.mfgMonth, mfgYear: e.mfgYear, expiryMonth: e.expiryMonth, expiryYear: e.expiryYear, batchCode: e.batchCode };
 }
+
+// ── v27.83 batch code ───────────────────────────────────────────────────────
+
+test("reviveQueue: a v27.82 entry WITHOUT batchCode loads, sends, and the server stores NULL", () => {
+  const old = {
+    clientId: ID(7), material: "X7", qty: 3, notInCatalog: false, inCatalog: true,
+    skuDescription: "d", skuPack: "1L", countedAt: "2026-12-02T09:00:00.000Z",
+    state: "waiting", attempts: 0, lastTriedAt: null,
+    condition: "sound", mfgMonth: 6, mfgYear: 2026, expiryMonth: null, expiryYear: null,
+  };
+  const d = reviveQueue({ v: 1, userId: 3, auditId: 7, auditNumber: "SA-0002", entries: [old] } as never);
+  assert.equal(d.entries.length, 1);
+  const e = nextToSend(d);
+  assert.equal(e?.clientId, ID(7));
+  assert.equal(e?.batchCode, null);
+  assert.equal(e?.condition, "sound");
+  assert.equal(e?.mfgMonth, 6);
+  // What the sender posts for it (use-count-queue: the label keys as stored) is accepted.
+  const body = { material: e?.material, qty: String(e?.qty), condition: e?.condition, mfgMonth: e?.mfgMonth, mfgYear: e?.mfgYear, expiryMonth: e?.expiryMonth, expiryYear: e?.expiryYear, batchCode: e?.batchCode };
+  const r = parseLineFields(body, "create", new Date("2026-12-03T04:30:00Z"));
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.data.batchCode, null);
+});
+
+test("reviveQueue: a stored batch code is normalised; an over-long one reads as empty, the count kept", () => {
+  const base = {
+    clientId: ID(6), material: "X6", qty: 3, notInCatalog: false, inCatalog: true,
+    skuDescription: "d", skuPack: "1L", countedAt: "2026-12-03T09:00:00.000Z",
+    state: "waiting", attempts: 0, lastTriedAt: null,
+  };
+  const d1 = reviveQueue({ v: 1, userId: 3, auditId: 7, auditNumber: "SA-0002", entries: [{ ...base, batchCode: " t2026 " }] } as never);
+  assert.equal(d1.entries[0].batchCode, "T2026");
+  const d2 = reviveQueue({ v: 1, userId: 3, auditId: 7, auditNumber: "SA-0002", entries: [{ ...base, batchCode: "X".repeat(31) }] } as never);
+  assert.equal(d2.entries.length, 1);
+  assert.equal(d2.entries[0].batchCode, null);
+});
+
+test("normaliseSentLines: an old copy without batchCode reads it as null", () => {
+  const out = normaliseSentLines([{ id: 5, auditId: 7, material: "X1", inCatalog: true, skuDescription: "d", skuPack: "1L", qty: 3, condition: "sound", createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z" }]);
+  assert.equal(out?.[0].batchCode, null);
+  assert.equal(out?.[0].condition, "sound");
+});

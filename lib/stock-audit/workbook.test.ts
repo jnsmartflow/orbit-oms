@@ -39,7 +39,7 @@ test("one row per SKU; the condition pcs are NUMBER cells; SKU stays text", () =
 function LR(id: number, material: string, over: Partial<StockAuditLineRow> = {}): StockAuditLineRow {
   return {
     id, material, description: `D ${material}`, pack: "1L", qty: id, condition: null,
-    mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null,
+    mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null, batchCode: null,
     countedByName: "Ravi", countedAt: "2026-12-02T04:00:00.000Z", createdAt: "2026-12-02T04:00:00.000Z", ...over,
   };
 }
@@ -58,7 +58,7 @@ test("two sheets; sheet 1 is still the same 8 columns when line rows are given",
 test("sheet 2 columns, and no sequence column", () => {
   const ws = read(buildStockAuditWorkbook([], []), 1);
   const head = (XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][])[0];
-  assert.deepEqual(head, ["SKU", "Description", "Pack", "Qty", "Condition", "Mfg", "Expiry", "Counted by", "Counted at"]);
+  assert.deepEqual(head, ["SKU", "Description", "Pack", "Qty", "Condition", "Mfg", "Expiry", "Batch code", "Counted by", "Counted at"]);
 });
 
 test("sheet 2 sort: SKU, then mfg ASC with blank LAST, then counted at", () => {
@@ -97,14 +97,50 @@ test("sheet 2 cells: SKU text, Qty number, labels as text, blanks EMPTY, IST cou
   assert.equal(ws["A2"].t, "s");
   assert.equal(ws["A2"].v, "01033071");
   assert.equal(ws["D2"].t, "n");
-  assert.deepEqual([ws["E2"].v, ws["F2"].v, ws["G2"].v, ws["H2"].v], ["Leaky", "Jun 2026", "Jul 2029", "Ravi"]);
-  assert.equal(ws["I2"].v, "02.12.2026 09:05"); // 03:35Z = 09:05 IST
-  // Row 3: description, pack, condition, mfg, expiry blank → no cell at all.
-  for (const ref of ["B3", "C3", "E3", "F3", "G3"]) assert.equal(ws[ref], undefined, ref);
-  assert.equal(ws["I3"].v, "02.12.2026 00:10"); // createdAt fallback, 18:40Z = 00:10 IST next day
+  assert.deepEqual([ws["E2"].v, ws["F2"].v, ws["G2"].v, ws["I2"].v], ["Leaky", "Jun 2026", "Jul 2029", "Ravi"]);
+  assert.equal(ws["J2"].v, "02.12.2026 09:05"); // 03:35Z = 09:05 IST
+  // Row 3: description, pack, condition, mfg, expiry, batch blank → no cell at all.
+  for (const ref of ["B3", "C3", "E3", "F3", "G3", "H3"]) assert.equal(ws[ref], undefined, ref);
+  assert.equal(ws["J3"].v, "02.12.2026 00:10"); // createdAt fallback, 18:40Z = 00:10 IST next day
 });
 
 test("sheet 2 has only the rows it is given — getLineRows passes live lines only", () => {
   const ws = read(buildStockAuditWorkbook([], [LR(1, "A"), LR(2, "B")]), 1);
   assert.equal((XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][]).length, 3);
+});
+
+// ── v27.83 batch code ───────────────────────────────────────────────────────
+
+test("v27.83: sheet 1 is byte-for-byte the same shape — batch codes never reach it", () => {
+  const reg = [{ material: "01033071", description: "X", pack: "1L", qty: 20, lines: 2, soundQty: 20, leakyQty: 0, damagedQty: 0 }];
+  const a = read(buildStockAuditWorkbook(reg, [LR(1, "01033071")]));
+  const b = read(buildStockAuditWorkbook(reg, [LR(1, "01033071", { batchCode: "0801" })]));
+  const rowsA = XLSX.utils.sheet_to_json(a, { header: 1 });
+  assert.deepEqual(XLSX.utils.sheet_to_json(b, { header: 1 }), rowsA);
+  assert.deepEqual(rowsA, [
+    ["SKU", "Description", "Pack", "Total pcs", "Lines", "Sound pcs", "Leaky pcs", "Damaged pcs"],
+    ["01033071", "X", "1L", 20, 2, 20, 0, 0],
+  ]);
+  assert.equal(a["!ref"], "A1:H2");
+});
+
+test("v27.83: Lines has Batch code right after Expiry as a TEXT cell; blank = empty cell; sort unchanged", () => {
+  const ws = read(
+    buildStockAuditWorkbook(
+      [],
+      [
+        LR(2, "A", { batchCode: null }),
+        LR(1, "A", { batchCode: "0801", mfgMonth: 1, mfgYear: 2026 }),
+      ],
+    ),
+    1,
+  );
+  const head = (XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][])[0];
+  assert.equal(head.indexOf("Batch code"), head.indexOf("Expiry") + 1);
+  // Row 2 is id 1 (mfg set sorts first), row 3 is id 2 (no mfg → last).
+  assert.equal(ws["D2"].v, 1);
+  assert.equal(ws["H2"].t, "s");
+  assert.equal(ws["H2"].v, "0801"); // leading zero kept
+  assert.equal(ws["H3"], undefined); // null → no cell
+  assert.equal(ws["I2"].v, "Ravi");
 });

@@ -11,11 +11,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  BATCH_CODE_MAX,
   EMPTY_LABEL,
   isExpired,
   istMonthIndex,
   labelDiff,
   labelOf,
+  normaliseBatchCode,
   parseLineFields,
   type LineFields,
 } from "./line-fields";
@@ -40,11 +42,11 @@ function bad(r: ReturnType<typeof parseLineFields>, field: string): void {
 
 test("old body (no new keys) on create → saves, all five NULL", () => {
   const d = ok(parseLineFields({ material: "X1", qty: "5" }, "create", NOW));
-  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null });
+  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null, batchCode: null });
 });
 
 test("valid full body on create", () => {
-  assert.deepEqual(ok(parseLineFields(FULL, "create", NOW)), FULL);
+  assert.deepEqual(ok(parseLineFields(FULL, "create", NOW)), { ...FULL, batchCode: null });
   for (const c of ["sound", "leaky", "damaged"]) {
     assert.equal(ok(parseLineFields({ condition: c }, "create", NOW)).condition, c);
   }
@@ -55,8 +57,8 @@ test("valid full body on create", () => {
 });
 
 test("explicit null on create → NULL", () => {
-  const d = ok(parseLineFields({ condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null }, "create", NOW));
-  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null });
+  const d = ok(parseLineFields({ condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null, batchCode: null }, "create", NOW));
+  assert.deepEqual(d, { condition: null, mfgMonth: null, mfgYear: null, expiryMonth: null, expiryYear: null, batchCode: null });
 });
 
 test("bad condition rejected", () => {
@@ -163,7 +165,7 @@ test("labelOf: an old line with none of the keys reads as empty", () => {
   assert.deepEqual(labelOf({ id: 1, material: "X", qty: 3 }), EMPTY_LABEL);
   assert.deepEqual(labelOf(null), EMPTY_LABEL);
   assert.deepEqual(labelOf({ condition: "bogus", mfgMonth: 13, mfgYear: "2026" }), EMPTY_LABEL);
-  assert.deepEqual(labelOf(FULL), FULL);
+  assert.deepEqual(labelOf(FULL), { ...FULL, batchCode: null });
   // half a pair reads as empty (the server would refuse it on every send)
   assert.deepEqual(labelOf({ mfgMonth: 13, mfgYear: 2026 }), EMPTY_LABEL);
   assert.deepEqual(labelOf({ expiryYear: 2028 }), EMPTY_LABEL);
@@ -182,4 +184,59 @@ test("isExpired: before the current IST month only", () => {
   assert.equal(isExpired(12, 2026, NOW), false); // this month — not yet
   assert.equal(isExpired(1, 2027, NOW), false);
   assert.equal(isExpired(null, null, NOW), false);
+});
+
+// ── v27.83 batch code (chk_sal_batch_code: NULL or length 1…30) ──────────────
+
+test("batch code: no key on create → NULL (old queued entries still save)", () => {
+  assert.equal(ok(parseLineFields({ material: "X1", qty: "5", condition: "sound" }, "create", NOW)).batchCode, null);
+});
+
+test("batch code: trimmed, then UPPER-cased", () => {
+  assert.equal(ok(parseLineFields({ batchCode: "  t2026 " }, "create", NOW)).batchCode, "T2026");
+  assert.equal(ok(parseLineFields({ batchCode: "0801" }, "create", NOW)).batchCode, "0801"); // a string — zeros kept
+  assert.equal(ok(parseLineFields({ batchCode: "ab-12/x" }, "patch", NOW)).batchCode, "AB-12/X");
+});
+
+test("batch code: blank after the trim → NULL; explicit null → NULL", () => {
+  assert.equal(ok(parseLineFields({ batchCode: "   " }, "create", NOW)).batchCode, null);
+  assert.equal(ok(parseLineFields({ batchCode: "" }, "create", NOW)).batchCode, null);
+  assert.equal(ok(parseLineFields({ batchCode: null }, "create", NOW)).batchCode, null);
+});
+
+test("batch code: 30 characters pass; 31 rejected on create and patch with a clear message", () => {
+  assert.equal(BATCH_CODE_MAX, 30);
+  assert.equal(ok(parseLineFields({ batchCode: "A".repeat(30) }, "create", NOW)).batchCode, "A".repeat(30));
+  // surrounding spaces do not count
+  assert.equal(ok(parseLineFields({ batchCode: ` ${"A".repeat(30)} ` }, "create", NOW)).batchCode, "A".repeat(30));
+  bad(parseLineFields({ batchCode: "A".repeat(31) }, "create", NOW), "batchCode");
+  bad(parseLineFields({ batchCode: "A".repeat(31) }, "patch", NOW), "batchCode");
+  const r = normaliseBatchCode("A".repeat(31));
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.message, /30 characters/);
+});
+
+test("batch code: not text → rejected", () => {
+  bad(parseLineFields({ batchCode: 801 }, "create", NOW), "batchCode");
+  bad(parseLineFields({ batchCode: true }, "patch", NOW), "batchCode");
+});
+
+test("batch code PATCH: qty only KEEPS the stored code; explicit null CLEARS it", () => {
+  const stored = { ...STORED, batchCode: "T2026" };
+  const keep = ok(parseLineFields({ material: "X1", qty: "12" }, "patch", NOW, STORED));
+  assert.equal("batchCode" in keep, false);
+  assert.deepEqual({ ...stored, qty: 12, ...keep }, { ...stored, qty: 12 });
+  const clear = ok(parseLineFields({ qty: "12", batchCode: null }, "patch", NOW, STORED));
+  assert.deepEqual(clear, { batchCode: null });
+  assert.equal({ ...stored, ...clear }.batchCode, null);
+});
+
+test("batch code phone helpers: labelOf normalises / empties; labelDiff sends only a change", () => {
+  assert.equal(labelOf({ batchCode: " b12 " }).batchCode, "B12");
+  assert.equal(labelOf({ batchCode: "X".repeat(31) }).batchCode, null);
+  assert.equal(labelOf({ batchCode: 12 }).batchCode, null);
+  const before = labelOf({ ...FULL, batchCode: "B12" });
+  assert.deepEqual(labelDiff(before, before), {});
+  assert.deepEqual(labelDiff(before, { ...before, batchCode: "B13" }), { batchCode: "B13" });
+  assert.deepEqual(labelDiff(before, { ...before, batchCode: null }), { batchCode: null });
 });

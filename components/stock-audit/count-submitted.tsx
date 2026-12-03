@@ -87,7 +87,7 @@ function mmYyyy(m: number, y: number): string {
 }
 
 /**
- * v27.82 — condition · Mfg · Exp under a row, plus a red "Expired" tag when
+ * v27.82 — condition · Mfg · Exp (· Batch, v27.83) under a row, plus a red "Expired" tag when
  * the expiry month is before the current IST month. labelOf reads a line or
  * entry saved before v27.82 (no such keys) as empty, so an old row simply
  * shows nothing here.
@@ -98,6 +98,8 @@ function LabelLine({ src }: { src: unknown }): React.JSX.Element | null {
   if (l.condition) parts.push(CONDITION_TEXT[l.condition]);
   if (l.mfgMonth !== null && l.mfgYear !== null) parts.push(`Mfg ${mmYyyy(l.mfgMonth, l.mfgYear)}`);
   if (l.expiryMonth !== null && l.expiryYear !== null) parts.push(`Exp ${mmYyyy(l.expiryMonth, l.expiryYear)}`);
+  // v27.83 — hidden when null (and on any line / entry saved before it).
+  if (l.batchCode) parts.push(`Batch ${l.batchCode}`);
   if (parts.length === 0) return null;
   const expired = isExpired(l.expiryMonth, l.expiryYear, new Date());
   const flagged = l.condition === "leaky" || l.condition === "damaged";

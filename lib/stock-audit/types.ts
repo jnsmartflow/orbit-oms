@@ -78,6 +78,9 @@ export interface CountLine {
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  /** v27.83 — trimmed, upper-cased; null when none was typed (and on every
+   *  line saved before v27.83). */
+  batchCode: string | null;
   createdAt: string;
   updatedAt: string;
   /** Count sequence (2026-12-02): true only on a removed line, which GET
@@ -171,6 +174,8 @@ export interface CounterSeqRow {
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  /** v27.83 — null when none was typed. */
+  batchCode: string | null;
   /** The time the order used: countedAt, else createdAt. */
   at: string;
   /** true when `at` is the createdAt fallback — show "≈". */
@@ -218,6 +223,8 @@ export interface LedgerRow {
   mfgYear: number | null;
   expiryMonth: number | null;
   expiryYear: number | null;
+  /** v27.83 — null when none was typed. */
+  batchCode: string | null;
   createdAt: string;
   updatedAt: string;
 }

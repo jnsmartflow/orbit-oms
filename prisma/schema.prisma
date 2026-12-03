@@ -5037,6 +5037,11 @@ model StockAuditLine {
   mfgYear        Int?       @db.SmallInt
   expiryMonth    Int?       @db.SmallInt
   expiryYear     Int?       @db.SmallInt
+  // v27.83 (2026-12-03) — the batch code typed off the label. Optional;
+  // trimmed + UPPER-cased by lib/stock-audit/line-fields.ts (blank → NULL).
+  // Live: chk_sal_batch_code — NULL or length 1…30. Absent on POST → NULL,
+  // absent on PATCH → kept (the v27.82 rule).
+  batchCode      String?
   countedById    Int
   countedBy      users      @relation("StockAuditLineCountedBy", fields: [countedById], references: [id], onDelete: Restrict)
   // Soft delete — removed ⇔ removedAt set (chk_stock_audit_lines_removed).

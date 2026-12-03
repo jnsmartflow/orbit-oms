@@ -18,6 +18,9 @@
 // numbers; the window is sequence.ts seqWindow. Removed rows: greyed, struck
 // through, "Removed" in the # column, out of every total.
 //
+// v27.83 — the full list has a Batch column after Expiry ("—" when null);
+// the Before / after panel keeps its nine columns (SeqTable showBatch).
+//
 // CLAUDE_UI §27 fixed table standard (via audit-tables.tsx Table).
 
 import { useEffect, useMemo, useRef } from "react";
@@ -43,22 +46,27 @@ export function fmtSeqTime(iso: string): string {
 }
 
 const WIDTHS = ["7%", "15%", "11%", "24%", "7%", "7%", "9%", "9%", "11%"];
+/** With the v27.83 Batch column (the full list only). */
+const WIDTHS_BATCH = ["6%", "14%", "11%", "19%", "6%", "7%", "9%", "9%", "11%", "8%"];
 
 function SeqTable({
   rows,
   highlightId,
   rowRef,
   emptyText,
+  showBatch = false,
 }: {
   rows: readonly CounterSeqRow[];
   highlightId: number | null;
   rowRef?: (lineId: number, el: HTMLTableRowElement | null) => void;
   emptyText: string;
+  /** v27.83 — add the Batch column after Expiry (the full list; not the panel). */
+  showBatch?: boolean;
 }): React.JSX.Element {
   const now = new Date();
   return (
     <Table
-      widths={WIDTHS}
+      widths={showBatch ? WIDTHS_BATCH : WIDTHS}
       head={
         <tr>
           <th className={cn(TH, "text-right")}>#</th>
@@ -70,12 +78,13 @@ function SeqTable({
           <th className={TH}>Condition</th>
           <th className={TH}>Mfg</th>
           <th className={TH}>Expiry</th>
+          {showBatch && <th className={TH}>Batch</th>}
         </tr>
       }
     >
       {rows.length === 0 ? (
         <tr>
-          <td colSpan={9} className="px-3.5 py-6 text-center text-[12px] text-ink-400">
+          <td colSpan={showBatch ? 10 : 9} className="px-3.5 py-6 text-center text-[12px] text-ink-400">
             {emptyText}
           </td>
         </tr>
@@ -119,6 +128,11 @@ function SeqTable({
                 {exp ?? "—"}
                 {expired && !gone && <span className="ml-1 font-semibold">Expired</span>}
               </td>
+              {showBatch && (
+                <td className={cn(TD, gone || !r.batchCode ? "text-ink-400" : cn(MONO, "text-ink-900"))}>
+                  {r.batchCode ?? "—"}
+                </td>
+              )}
             </tr>
           );
         })
@@ -199,6 +213,7 @@ export function CounterSequenceView({
               else rowEls.current.delete(id);
             }}
             emptyText={seq.rows.length === 0 ? "No lines" : "No row matches the filter"}
+            showBatch
           />
         </>
       )}
