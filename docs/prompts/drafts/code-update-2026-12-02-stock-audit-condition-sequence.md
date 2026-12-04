@@ -228,6 +228,7 @@ All of this lives in `components/stock-audit/count-calculator.tsx`. The header c
     `compareSeq` for the time).
   - Blank values are empty cells. There is no seq column (§2).
 - `xlsx` stays server-only. `workbook.ts` is imported only by the export route and its tests.
+- 2026-12-04 (owner, after SA-0007): on the Lines sheet, Mfg, Expiry and Counted at are now real Excel dates, not text. Each is a number cell holding a serial, formatted `dd.mm.yyyy` (Mfg and Expiry use day 15, as MRN `formatMfgDate` does) or `dd.mm.yyyy hh:mm` (IST wall clock). They are built with plain UTC arithmetic, so the server's time zone cannot shift them. Sheet 1 and all columns are unchanged. Commit: the commit that adds this line (parent `4c52ebda`).
 
 ---
 

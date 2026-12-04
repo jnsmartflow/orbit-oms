@@ -16,6 +16,13 @@
 // v27.83 (2026-12-03): "Batch code" right after Expiry — a TEXT cell (the code
 // is a JS string, so "0801" keeps its leading zero; never Number() it), an
 // EMPTY cell when null. Sort unchanged. Sheet 1 unchanged.
+// 2026-12-04 (owner): Mfg / Expiry / Counted at are REAL Excel dates — number
+// cells holding a serial, formatted "dd.mm.yyyy" / "dd.mm.yyyy hh:mm" — not
+// text. Built from the stored integers / the IST wall clock by plain UTC
+// arithmetic, never through the host's zone, so an IST box and a UTC box write
+// the same serial. (SheetJS 0.18.5 converts a t:"d" cell with the host's zone
+// offset on write — the shift this avoids; same method as
+// lib/reports/nts-trips-workbook.ts.) Mfg / Expiry use day 15, as MRN.
 //
 // ═══════════════════════════════════════════════════════════════════════════
 // 🔴 SERVER-ONLY, AND THAT IS STRUCTURAL — NOT A STYLE PREFERENCE.
@@ -103,27 +110,31 @@ const LINE_COLUMNS: { header: string; width: number }[] = [
 
 const LINE_SHEET_NAME = "Lines";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CONDITION_TEXT = { sound: "Sound", leaky: "Leaky", damaged: "Damaged" } as const;
 
-function monthYear(m: number | null, y: number | null): string | null {
-  return m !== null && y !== null && m >= 1 && m <= 12 ? `${MONTHS[m - 1]} ${y}` : null;
+const DATE_FORMAT = "dd.mm.yyyy";
+const DATE_TIME_FORMAT = "dd.mm.yyyy hh:mm";
+const IST_MS = 5.5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Excel's day 0 (1899-12-30, the 1900 leap-year bug included). */
+const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+
+/** Month + year → the Excel serial of the 15th of that month, or null. Pure UTC arithmetic. */
+export function monthYearSerial(m: number | null, y: number | null): number | null {
+  if (m === null || y === null || m < 1 || m > 12) return null;
+  // Day 15 is a filler — only month+year is stored. Owner ruling 2026-12-04, matches MRN. Do not change to 01.
+  return Math.round((Date.UTC(y, m - 1, 15) - EXCEL_EPOCH_MS) / DAY_MS);
 }
 
-/** "02.12.2026 09:05" in IST (24-hour). */
-export function fmtCountedAt(iso: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(iso));
-  const get = (t: string): string => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("day")}.${get("month")}.${get("year")} ${get("hour")}:${get("minute")}`;
+/** An instant → the Excel serial of its IST wall-clock day + time, to the minute. */
+export function countedAtSerial(iso: string): number {
+  const s = new Date(new Date(iso).getTime() + IST_MS); // getUTC* on this = the IST wall clock
+  const day = Math.round((Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate()) - EXCEL_EPOCH_MS) / DAY_MS);
+  return day + (s.getUTCHours() * 60 + s.getUTCMinutes()) / 1440;
 }
+
+/** A number cell with a date format — what Excel itself stores for a date. null → no cell. */
+const dateCell = (v: number | null, z: string): XLSX.CellObject | null => (v === null ? null : { t: "n", v, z });
 
 /** SKU, then mfg (year + month ASC, blank LAST), then count order. */
 export function sortLineRows(rows: readonly StockAuditLineRow[]): StockAuditLineRow[] {
@@ -142,7 +153,7 @@ export function sortLineRows(rows: readonly StockAuditLineRow[]): StockAuditLine
   });
 }
 
-type Cell = string | number | null;
+type Cell = string | number | XLSX.CellObject | null;
 
 /**
  * Build the workbook. An EMPTY audit is a header-only workbook, not an error
@@ -173,11 +184,11 @@ export function buildStockAuditWorkbook(
       r.pack,
       r.qty,
       r.condition ? CONDITION_TEXT[r.condition] : null,
-      monthYear(r.mfgMonth, r.mfgYear),
-      monthYear(r.expiryMonth, r.expiryYear),
+      dateCell(monthYearSerial(r.mfgMonth, r.mfgYear), DATE_FORMAT),
+      dateCell(monthYearSerial(r.expiryMonth, r.expiryYear), DATE_FORMAT),
       r.batchCode, // text — leading zeros kept; null → empty cell
       r.countedByName,
-      fmtCountedAt(r.countedAt ?? r.createdAt),
+      dateCell(countedAtSerial(r.countedAt ?? r.createdAt), DATE_TIME_FORMAT),
     ]);
   }
   const ws2 = XLSX.utils.aoa_to_sheet(lines);
