@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { Customer } from "../types";
+// JSW customer-code switch (2026-12-06): the old-code search rule and the ONE
+// "OLD → NEW · AREA" renderer shared by every order page.
+import { saturnIncludes } from "@/lib/customers/old-code";
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 
 // Customer search — desktop pill + dropdown.
 //
@@ -57,7 +61,8 @@ export default function CustomerSearch({
     const lower      = q.toLowerCase();
     const digitsOnly = /^\d+$/.test(q);
     if (digitsOnly) {
-      return customers.filter((c) => c.code.includes(q)).slice(0, 8);
+      // The OLD code matches on the same includes() rule as the new one.
+      return customers.filter((c) => c.code.includes(q) || saturnIncludes(c.saturnCode, q)).slice(0, 8);
     }
     return customers.filter((c) => c.name.toLowerCase().includes(lower)).slice(0, 8);
   }, [query, customers]);
@@ -108,7 +113,11 @@ export default function CustomerSearch({
       <span className="ml-4 inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-brand-50 border border-brand-200 max-w-full min-w-0">
         <span className="w-1.5 h-1.5 rounded-full bg-brand-600 flex-shrink-0" />
         <span className="text-[12px] font-medium text-brand-800 truncate">{selected.name}</span>
-        <span className="font-mono text-[10px] text-brand-600 flex-shrink-0">{selected.code}</span>
+        <CustomerCodeLine
+          code={selected.code}
+          saturnCode={selected.saturnCode ?? customers.find((c) => c.code === selected.code)?.saturnCode}
+          className="font-mono text-[10px] text-brand-600 flex-shrink-0" oldClassName="text-gray-400"
+        />
         <button
           type="button"
           onClick={onClear}
@@ -163,14 +172,14 @@ export default function CustomerSearch({
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-600 shrink-0" />
                 <span className="flex-1 min-w-0">
                   <span className="block text-[13px] text-gray-900 truncate">{c.name}</span>
-                  <span className="block text-[11px] text-gray-400 font-mono mt-0.5 truncate">
-                    {c.code}
-                    {/* Phase 3.6 (2026-05-13): show area when present
-                        so operators can disambiguate similar names by
-                        locality. Same muted style as the code; same
-                        line, separator dot. */}
-                    {c.area && <span className="font-sans"> · {c.area}</span>}
-                  </span>
+                  {/* Phase 3.6 (2026-05-13): area shown when present so
+                      operators can disambiguate similar names by locality.
+                      JSW switch (2026-12-06): "OLD → NEW · AREA", one line. */}
+                  <CustomerCodeLine
+                    code={c.code} saturnCode={c.saturnCode} area={c.area}
+                    className="text-[11px] text-gray-400 font-mono mt-0.5"
+                    areaClassName="font-sans" oldClassName="text-gray-400"
+                  />
                 </span>
               </button>
             );

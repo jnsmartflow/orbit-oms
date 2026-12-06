@@ -13,6 +13,7 @@
 // in plain client-side JS). Pruned on every load AND before every write.
 
 import type { PoDraft } from "@/app/po/po-page";
+import { plainCustomer, remapOrderSnapshot, type CodeEntry, type CodeIndex } from "@/lib/customers/old-code";
 
 const STORAGE_KEY = "po_sent_orders";
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -91,7 +92,28 @@ export function loadSentOrders(): SentOrder[] {
 // distinct event, never overwriting a prior one.
 export function addSentOrder(order: SentOrder): void {
   const pruned = pruneToRecent(readRawStore().orders, Date.now());
-  writeStore({ version: 1, orders: [order, ...pruned] });
+  // JSW switch (2026-12-06): the stored dealer is { name, code, area } only — never saturnCode.
+  const clean: SentOrder = order.snapshot?.customer
+    ? { ...order, snapshot: { ...order.snapshot, customer: plainCustomer(order.snapshot.customer) } }
+    : order;
+  writeStore({ version: 1, orders: [clean, ...pruned] });
+}
+
+// JSW customer-code switch (2026-12-06): a sent order whose dealer or
+// "Name (code)" ship-to carries an OLD code gets the new one — so Resend mails
+// the NEW code. Written once, only if something moved; no pruning here.
+export function remapSentOrderCodes<T extends CodeEntry>(index: CodeIndex<T>): boolean {
+  const store = readRawStore();
+  let changed = false;
+  const next = store.orders.map((o) => {
+    if (!o || !o.snapshot) return o;
+    const snap = remapOrderSnapshot(o.snapshot, index);
+    if (snap === o.snapshot) return o;
+    changed = true;
+    return { ...o, snapshot: snap };
+  });
+  if (changed) writeStore({ version: 1, orders: next });
+  return changed;
 }
 
 export function removeSentOrder(id: string): void {

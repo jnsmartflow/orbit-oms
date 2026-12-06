@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { packToMl, formatPack } from "@/lib/place-order/pack";
+import { loadSaturnByCodeSafe } from "@/lib/customers/saturn-codes";
 
 // Public, unauthenticated endpoint serving customer + product data to the
 // Sales Officer order form at /order. Whitelisted in middleware via the
@@ -35,6 +36,11 @@ export async function GET(): Promise<NextResponse> {
       orderBy: { customerName: "asc" },
     });
 
+    // JSW code switch (2026-12-06): old code per customer, ONE query. Its own
+    // try/catch — a failure sends saturnCode null, never an empty catalogue.
+    // ⚠ This route is PUBLIC (ROADMAP P0), so the old codes are public too.
+    const saturnByCode = await loadSaturnByCodeSafe("/api/order/data");
+
     const indexRows = await prisma.mo_order_form_index_v2.findMany({
       where:   { isActive: true },
       select: {
@@ -62,7 +68,7 @@ export async function GET(): Promise<NextResponse> {
     });
 
     // ── Customers — dedupe by code, carry first non-null area ──────────
-    const byCode = new Map<string, { name: string; code: string; area: string | null }>();
+    const byCode = new Map<string, { name: string; code: string; area: string | null; saturnCode: string | null }>();
     for (const r of custRows) {
       if (!r.customerCode) continue;
       const existing = byCode.get(r.customerCode);
@@ -71,6 +77,8 @@ export async function GET(): Promise<NextResponse> {
           name: r.customerName,
           code: r.customerCode,
           area: r.area ?? null,
+          // JSW code switch (2026-12-06): the OLD code, display + search only.
+          saturnCode: saturnByCode.get(r.customerCode) ?? null,
         });
       } else if (existing.area === null && r.area) {
         existing.area = r.area;

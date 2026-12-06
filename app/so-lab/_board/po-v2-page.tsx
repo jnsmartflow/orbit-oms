@@ -21,7 +21,10 @@ import {
   addFavProduct, isFavProduct, loadFavProducts, removeFavProduct, type V2FavProduct,
   saveLiveDraft, snapshotOf, upsertSavedDraft,
   type V2SavedDraft, type V2SentOrder, type V2Snapshot,
+  remapSnapshotCodes,
 } from "./so-storage";
+// 🔴 CONTAINMENT EXCEPTION 3 — see the header note below.
+import { buildCodeIndex } from "@/lib/customers/old-code";
 import {
   BOARD, BRAND, BRAND_WASH, CARD_SHADOW, DIVIDER, FAINT,
   FAVOURITE, FILL, INK, MUTED, PAGE, RULE, SCREEN_TITLE, SEARCH_BG, SURFACE, URGENT, VIOLET,
@@ -55,6 +58,14 @@ import {
 //      the time the board renders the font has arrived, and the masthead is
 //      the one place a size can be nudged without anyone noticing it drift
 //      from ten other screens.
+//
+//   3. (2026-12-06, JSW customer-code switch) lib/customers/old-code.ts and
+//      components/shared/customer-code-line.tsx — the old-code SEARCH rule, the
+//      stored-code REMAP rule and the ONE renderer for "102425 → 81049550 ·
+//      ADAJAN". Shared by every order page on purpose: the grey arrow is a
+//      transition aid that comes off in ~3 months with a single switch
+//      (SHOW_OLD_CODE_ARROW), which only works if there is one copy. Both are
+//      pure and read-only; nothing here may modify them for v2's sake.
 //
 // Nothing outside app/po2/ is modified. Every colour is an inline
 // style, so globals.css and tailwind.config.ts stay untouched.
@@ -793,8 +804,15 @@ export default function PoV2Page({
    * Drafts screen and "Send again" — one path, so all three behave alike.
    * `shipToCode` is re-resolved here against the CURRENT dealer list.
    */
-  function applySnapshot(snap: V2Snapshot, pool: ApiCustomer[]): void {
-    setDealer(snap.customer);
+  function applySnapshot(stored: V2Snapshot, pool: ApiCustomer[]): void {
+    // JSW code switch (2026-12-06): a draft saved before the switch can carry
+    // an OLD code. Corrected IN MEMORY here (the server is the source of truth
+    // and is not written); the next save stores the new code.
+    const snap = pool.length > 0 ? remapSnapshotCodes(stored, buildCodeIndex(pool)) : stored;
+    // A stored dealer carries no saturnCode (snapshotOf strips it); borrow it
+    // from the live list so the header can draw "OLD → NEW". Display only.
+    const live = snap.customer ? pool.find((c) => c.code === snap.customer?.code) : undefined;
+    setDealer(snap.customer && live?.saturnCode ? { ...snap.customer, saturnCode: live.saturnCode } : snap.customer);
     setLines(snap.lines);
     setShipTo(snap.shipToCode ? (pool.find((c) => c.code === snap.shipToCode) ?? null) : null);
     setOrder({

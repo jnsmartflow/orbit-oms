@@ -9,6 +9,9 @@ import {
   type V2Marker, type V2Order,
 } from "./v2-data";
 import V2Sheet from "./v2-sheet";
+// 🔴 CONTAINMENT EXCEPTION 3 (2026-12-06, JSW code switch) — the shared
+// "OLD → NEW · AREA" renderer, read-only. See po-v2-page.tsx's header.
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 
 /** Which of the review screen's two pickers is open. Owned by po-v2-page so the
  *  page's ordered closing authority can see it. */
@@ -269,12 +272,12 @@ export default function ReviewScreen({
                 {dealer ? dealer.name : "Choose dealer"}
               </span>
               {dealer && (
-                <span
-                  className="mt-0.5 block truncate font-mono"
+                <CustomerCodeLine
+                  code={dealer.code} saturnCode={dealer.saturnCode} area={dealer.area}
+                  className="mt-0.5 font-mono"
                   style={{ fontSize: 11.5, lineHeight: `${CODE_LINE_H}px`, color: MUTED }}
-                >
-                  {dealer.code}{dealer.area ? ` · ${dealer.area}` : ""}
-                </span>
+                  oldStyle={{ color: FAINT }}
+                />
               )}
             </span>
             {/* ⚠ THE ">" CHEVRON IS GONE AND THE TAP IS NOT. It sat inside this

@@ -17,7 +17,7 @@ import {
   addSentOrder, clearLiveDraft, draftDisplayName, labelFor, loadLiveDraft, loadSavedDrafts,
   loadSentOrders, newDraftId, newSentId, removeSavedDraft, renameSavedDraft,
   formatSavedAt, formatTime,
-  loadStarred, toggleStarred, type V2Star,
+  loadStarred, toggleStarred, type V2Star, remapStoredCodes,
   addFavProduct, isFavProduct, loadFavProducts, removeFavProduct, type V2FavProduct,
   saveLiveDraft, snapshotOf, upsertSavedDraft,
   type V2SavedDraft, type V2SentOrder, type V2Snapshot,
@@ -55,6 +55,14 @@ import {
 //      the time the board renders the font has arrived, and the masthead is
 //      the one place a size can be nudged without anyone noticing it drift
 //      from ten other screens.
+//
+//   3. (2026-12-06, JSW customer-code switch) lib/customers/old-code.ts and
+//      components/shared/customer-code-line.tsx — the old-code SEARCH rule, the
+//      stored-code REMAP rule and the ONE renderer for "102425 → 81049550 ·
+//      ADAJAN". Shared by every order page on purpose: the grey arrow is a
+//      transition aid that comes off in ~3 months with a single switch
+//      (SHOW_OLD_CODE_ARROW), which only works if there is one copy. Both are
+//      pure and read-only; nothing here may modify them for v2's sake.
 //
 // Nothing outside app/po2/ is modified. Every colour is an inline
 // style, so globals.css and tailwind.config.ts stay untouched.
@@ -586,6 +594,17 @@ export default function PoV2Page({
         byTile, board: board.byKey,
       });
 
+      // JSW code switch (2026-12-06): stored OLD codes → the fresh list entry,
+      // ONCE, now that the list has landed and BEFORE the live draft is
+      // restored below. Stars, drafts and sent orders were read at mount, so
+      // they are re-read when anything moved.
+      if (remapStoredCodes(data.customers ?? [])) {
+        setStarred(loadStarred("dealer"));
+        setShipToStarred(loadStarred("shipto"));
+        setSavedDrafts(loadSavedDrafts());
+        setSentOrders(loadSentOrders());
+      }
+
       // Restore the live draft ONCE, and only after the payload lands — the
       // stored shipToCode has to be re-resolved against the fresh dealer list
       // rather than trusting a stale copy. Guarded by a ref so a Retry does
@@ -738,7 +757,10 @@ export default function PoV2Page({
    * `shipToCode` is re-resolved here against the CURRENT dealer list.
    */
   function applySnapshot(snap: V2Snapshot, pool: ApiCustomer[]): void {
-    setDealer(snap.customer);
+    // A stored dealer carries no saturnCode (snapshotOf strips it); borrow it
+    // from the live list so the header can draw "OLD → NEW". Display only.
+    const live = snap.customer ? pool.find((c) => c.code === snap.customer?.code) : undefined;
+    setDealer(snap.customer && live?.saturnCode ? { ...snap.customer, saturnCode: live.saturnCode } : snap.customer);
     setLines(snap.lines);
     setShipTo(snap.shipToCode ? (pool.find((c) => c.code === snap.shipToCode) ?? null) : null);
     setOrder({

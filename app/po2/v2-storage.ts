@@ -21,6 +21,9 @@ import { boardTile, tileKeyForMember } from "./v2-data";
 import type {
   ApiCustomer, V2CallTarget, V2CartLine, V2Dispatch, V2Marker, V2Order,
 } from "./v2-data";
+// 🔴 CONTAINMENT EXCEPTION 3 (2026-12-06, JSW code switch): the old → new code
+// remap rule, read-only, from lib/customers/old-code.ts. Pure and import-free.
+import { buildCodeIndex, remapTarget, type CodeIndex } from "@/lib/customers/old-code";
 
 const LIVE_KEY   = "po2_draft";
 const DRAFTS_KEY = "po2_saved_drafts";
@@ -321,11 +324,32 @@ export function snapshotOf(
   customer: ApiCustomer | null, lines: V2CartLine[], shipTo: ApiCustomer | null, order: V2Order,
 ): V2Snapshot {
   return {
-    customer, lines,
+    // 🔴 name, code, area ONLY — the payload's saturnCode (JSW switch,
+    // 2026-12-06) is display data and never enters a stored order.
+    customer: customer ? { name: customer.name, code: customer.code, area: customer.area ?? null } : null,
+    lines,
     shipToCode: shipTo && shipTo.code !== customer?.code ? shipTo.code : null,
     dispatch: order.dispatch, callTarget: order.callTarget,
     marker: order.marker, crossDepot: order.crossDepot, notes: order.notes,
   };
+}
+
+// ── JSW code switch (2026-12-06) — old codes in a stored order ─────────────
+//
+// A stored order can hold a dealer's OLD (Saturn) code: the billing dealer is
+// a copy, and shipToCode a bare code. Swapped for the fresh list entry when the
+// code is no longer in the list but IS someone's old code; a code in neither
+// list is left exactly as it is (never delete user data). Returns the SAME
+// object when nothing changed, so a caller can tell.
+export function remapSnapshotCodes(snap: V2Snapshot, index: CodeIndex<ApiCustomer>): V2Snapshot {
+  const hitCust = snap.customer ? remapTarget(snap.customer.code, index) : null;
+  const hitShip = remapTarget(snap.shipToCode, index);
+  if (!hitCust && !hitShip) return snap;
+  const customer = hitCust ? { name: hitCust.name, code: hitCust.code, area: hitCust.area ?? null } : snap.customer;
+  let shipToCode = hitShip ? hitShip.code : snap.shipToCode;
+  // snapshotOf's own rule: a ship-to equal to the billing dealer is stored as null.
+  if (shipToCode !== null && customer && shipToCode === customer.code) shipToCode = null;
+  return { ...snap, customer, shipToCode };
 }
 
 /**
@@ -529,6 +553,87 @@ export function addSentOrder(order: V2SentOrder): V2SentOrder[] {
   const next = pruneToRecent([order, ...readSentRaw()], Date.now());
   writeRaw(SENT_KEY, { version: 1, orders: next } satisfies SentStore);
   return next;
+}
+
+// ── JSW code switch (2026-12-06) — remap every stored code ONCE per load ──
+//
+// Called by the page after the dealer list arrives, BEFORE the live draft is
+// restored. Covers the two star lists (then de-duplicated: an old star and a
+// new star of the same dealer become one, the newer kept), the live draft,
+// saved drafts and sent orders (so "Send again" mails the NEW code). Each key
+// is written back at most once, and only if something in it changed. Every
+// read and write goes through the wrapped readRaw/writeRaw — this never throws.
+//
+// 🔴 po2_fav_customers and po2_my_dealers are NOT touched: read only to seed
+// the star list once, and kept as the only copies if a migration was wrong.
+// The stars seeded from them are remapped here like any other.
+//
+// /po2 and /po9 share every key, so one remap covers both mounts.
+export function remapStoredCodes(customers: ApiCustomer[]): boolean {
+  if (customers.length === 0) return false;
+  const index = buildCodeIndex(customers);
+  let changed = false;
+
+  // Stars — loadStarred("dealer") first, so an un-seeded phone is seeded and
+  // then remapped. An ABSENT ship-to list stays absent (loadStarred's rule).
+  for (const list of ["dealer", "shipto"] as const) {
+    if (list === "shipto" && readRaw(SHIPTO_STAR_KEY) === null) continue;
+    const stars = loadStarred(list);
+    let hit = false;
+    const mapped = stars.map((s) => {
+      const t = remapTarget(s.code, index);
+      if (!t) return s;
+      hit = true;
+      return { name: t.name, code: t.code, area: t.area ?? null, at: s.at };
+    });
+    if (!hit) continue;
+    // cleanStars sorts newest first; keep the first (newest) of each code.
+    const seen = new Set<string>();
+    const deduped = cleanStars(mapped).filter((s) => (seen.has(s.code) ? false : (seen.add(s.code), true)));
+    writeRaw(starKey(list), { version: 1, dealers: deduped } satisfies StarStore);
+    changed = true;
+  }
+
+  // Live draft — remapped on the RAW object, so updatedAt and anything else
+  // stored beside the snapshot survive untouched.
+  const live = readRaw(LIVE_KEY) as (Partial<LiveDraft> & Record<string, unknown>) | null;
+  if (live && validSnapshot(live)) {
+    const before: V2Snapshot = {
+      customer: live.customer ?? null, lines: live.lines,
+      shipToCode: typeof live.shipToCode === "string" ? live.shipToCode : null,
+      dispatch: live.dispatch ?? "Normal", callTarget: live.callTarget ?? "SO",
+      marker: live.marker ?? null,
+      crossDepot: typeof live.crossDepot === "string" ? live.crossDepot : "",
+      notes: typeof live.notes === "string" ? live.notes : "",
+    };
+    const after = remapSnapshotCodes(before, index);
+    if (after !== before) {
+      writeRaw(LIVE_KEY, { ...live, customer: after.customer, shipToCode: after.shipToCode });
+      changed = true;
+    }
+  }
+
+  // Saved drafts and sent orders — same, per entry, one write per key.
+  for (const key of [DRAFTS_KEY, SENT_KEY]) {
+    const store = readRaw(key) as Record<string, unknown> | null;
+    const field = key === DRAFTS_KEY ? "drafts" : "orders";
+    const rows = store && Array.isArray(store[field]) ? (store[field] as unknown[]) : null;
+    if (!store || !rows) continue;
+    let hit = false;
+    const next = rows.map((row) => {
+      const r = row as { snapshot?: Partial<V2Snapshot> } | null;
+      if (!r || !validSnapshot(r.snapshot)) return row;
+      const after = remapSnapshotCodes(r.snapshot, index);
+      if (after === r.snapshot) return row;
+      hit = true;
+      return { ...r, snapshot: { ...r.snapshot, customer: after.customer, shipToCode: after.shipToCode } };
+    });
+    if (hit) {
+      writeRaw(key, { ...store, [field]: next });
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 // ── Display helpers ────────────────────────────────────────────────────────

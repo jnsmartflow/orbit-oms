@@ -14,12 +14,13 @@ import ChallanConfirmOverlay from "./components/challan-confirm-overlay";
 import type { ChallanLineInput, CreateChallanOrderRequest, CreateChallanOrderResponse } from "@/lib/challan-orders/types";
 import KeyboardHelpOverlay from "./components/keyboard-help-overlay";
 import RecentCustomers from "./components/recent-customers";
-import { addRecent } from "@/lib/place-order/recents";
+import { addRecent, remapRecentCodes } from "@/lib/place-order/recents";
 import type { Bill, CartLine, Customer, Product } from "./types";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { formatPack, packKey, packToLitres, parsePackKey } from "@/lib/place-order/pack";
 import { buildEmail, buildMailtoUrl, type EmailCallTarget, type EmailDispatch, type EmailMarker } from "@/lib/place-order/email";
-import { clearDraft, loadDraft, saveDraft, type DraftSnapshot } from "@/lib/place-order/draft-storage";
+import { clearDraft, loadDraft, remapDraftCodes, saveDraft, type DraftSnapshot } from "@/lib/place-order/draft-storage";
+import { buildCodeIndex } from "@/lib/customers/old-code";
 import type { QuickTile } from "@/lib/place-order/quick-tiles-config";
 import type { SearchResult } from "@/lib/place-order/queries";
 import { useKeyboardRouting, routeDigit } from "@/lib/place-order/use-keyboard-routing";
@@ -139,6 +140,14 @@ export default function PlaceOrderPage(): React.JSX.Element {
   const [challanBusy,        setChallanBusy]        = useState<boolean>(false);
   const [challanError,       setChallanError]       = useState<string | null>(null);
 
+  // JSW code switch (2026-12-06): new code → old code, for the grey "OLD →"
+  // on stored rows (recents) that carry no old code of their own.
+  const saturnByCode = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of customers) if (c.saturnCode) m.set(c.code, c.saturnCode);
+    return m;
+  }, [customers]);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sendButtonRef  = useRef<HTMLButtonElement>(null);
   const pageBodyRef    = useRef<HTMLElement>(null);   // <main> target for cell-Esc parking
@@ -148,7 +157,15 @@ export default function PlaceOrderPage(): React.JSX.Element {
     fetch("/api/place-order/data")
       .then((r) => r.json())
       .then((data: { customers?: Customer[]; products?: Product[] }) => {
-        setCustomers(data.customers ?? []);
+        const list = data.customers ?? [];
+        // JSW code switch (2026-12-06): stored OLD codes (recents, drafts keyed
+        // by code) → the new code, ONCE, before the landing reads them.
+        if (list.length > 0) {
+          const index = buildCodeIndex(list);
+          remapRecentCodes(index);
+          remapDraftCodes(index);
+        }
+        setCustomers(list);
         setProducts(data.products ?? []);
       })
       .catch(() => { /* silent — empty arrays already in state */ })
@@ -1001,6 +1018,7 @@ export default function PlaceOrderPage(): React.JSX.Element {
               customerQuery.trim() === "" ? (
                 <RecentCustomers
                   customerCount={customers.length}
+                  saturnByCode={saturnByCode}
                   onSelect={handleSelectCustomer}
                   fallback={landingHint}
                 />

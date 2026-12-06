@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { getRecents, type RecentCustomer } from "@/lib/place-order/recents";
 import type { Customer } from "../types";
+// JSW customer-code switch (2026-12-06): the ONE "OLD → NEW · AREA" renderer.
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 
 // Landing-only recent-dealers grid for /place-order. Matches the approved
 // "recents-light" spec: filled neutral rows (#f6f7f8, hover #eceef0), rounded,
@@ -16,6 +18,8 @@ import type { Customer } from "../types";
 
 interface RecentCustomersProps {
   customerCount: number;
+  /** new code → old code, from the dealer list (stored recents carry none). */
+  saturnByCode?: Map<string, string>;
   onSelect:      (customer: Customer) => void;
   fallback:      React.ReactNode;
 }
@@ -34,11 +38,13 @@ function recency(stamp: number): string {
 }
 
 export default function RecentCustomers({
-  customerCount, onSelect, fallback,
+  customerCount, saturnByCode, onSelect, fallback,
 }: RecentCustomersProps): React.JSX.Element {
   // null = not yet read (SSR + first client render) -> show fallback.
   const [recents, setRecents] = useState<RecentCustomer[] | null>(null);
-  useEffect(() => { setRecents(getRecents()); }, []);
+  // Re-read when the dealer list lands: the page remaps stored OLD codes to new
+  // ones at that moment (JSW switch, 2026-12-06), before handing over the count.
+  useEffect(() => { setRecents(getRecents()); }, [customerCount]);
 
   if (recents === null || recents.length === 0) return <>{fallback}</>;
 
@@ -62,10 +68,11 @@ export default function RecentCustomers({
               <span className="block text-[14px] font-medium text-gray-900 truncate">
                 {r.name}
               </span>
-              <span className="block text-[11.5px] text-gray-500 mt-0.5 truncate">
-                <span className="font-mono text-gray-600">{r.code}</span>
-                {r.area ? ` · ${r.area}` : ""}
-              </span>
+              <CustomerCodeLine
+                code={r.code} saturnCode={saturnByCode?.get(r.code)} area={r.area}
+                className="text-[11.5px] text-gray-500 mt-0.5"
+                codeClassName="font-mono text-gray-600" oldClassName="font-mono text-gray-400"
+              />
             </span>
             <span className="text-[11px] text-gray-400 flex-shrink-0">
               {recency(r.stamp)}

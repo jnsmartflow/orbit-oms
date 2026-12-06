@@ -26,6 +26,9 @@ import { boardTile, tileKeyForMember } from "./v2-data";
 import type {
   ApiCustomer, V2CallTarget, V2CartLine, V2Dispatch, V2Marker, V2Order,
 } from "./v2-data";
+// 🔴 CONTAINMENT EXCEPTION 3 (2026-12-06, JSW code switch): the old → new code
+// remap rule, read-only, from lib/customers/old-code.ts. Pure and import-free.
+import { remapTarget, type CodeIndex } from "@/lib/customers/old-code";
 
 // ── Per-SO key scope ───────────────────────────────────────────────────────
 
@@ -281,11 +284,38 @@ export function snapshotOf(
   customer: ApiCustomer | null, lines: V2CartLine[], shipTo: ApiCustomer | null, order: V2Order,
 ): V2Snapshot {
   return {
-    customer, lines,
+    // 🔴 name, code, area ONLY — the payload's saturnCode (JSW switch,
+    // 2026-12-06) is display data and never enters a stored order — and these
+    // snapshots are SENT TO THE SERVER (so_saved_drafts / so_live_drafts).
+    customer: customer ? { name: customer.name, code: customer.code, area: customer.area ?? null } : null,
+    lines,
     shipToCode: shipTo && shipTo.code !== customer?.code ? shipTo.code : null,
     dispatch: order.dispatch, callTarget: order.callTarget,
     marker: order.marker, crossDepot: order.crossDepot, notes: order.notes,
   };
+}
+
+// ── JSW code switch (2026-12-06) — old codes in a stored order ─────────────
+//
+// A stored order can hold a dealer's OLD (Saturn) code: the billing dealer is
+// a copy, and shipToCode a bare code. Swapped for the fresh list entry when the
+// code is no longer in the list but IS someone's old code; a code in neither
+// list is left exactly as it is (never delete user data). Returns the SAME
+// object when nothing changed, so a caller can tell.
+//
+// 🔴 /so-lab: IN MEMORY ONLY, on restore. The database is the source of truth
+// and its stars were re-keyed with the data swap; a draft opened with an old
+// code is corrected on screen and the NEXT save carries the new code. Nothing
+// here writes to localStorage or the server.
+export function remapSnapshotCodes(snap: V2Snapshot, index: CodeIndex<ApiCustomer>): V2Snapshot {
+  const hitCust = snap.customer ? remapTarget(snap.customer.code, index) : null;
+  const hitShip = remapTarget(snap.shipToCode, index);
+  if (!hitCust && !hitShip) return snap;
+  const customer = hitCust ? { name: hitCust.name, code: hitCust.code, area: hitCust.area ?? null } : snap.customer;
+  let shipToCode = hitShip ? hitShip.code : snap.shipToCode;
+  // snapshotOf's own rule: a ship-to equal to the billing dealer is stored as null.
+  if (shipToCode !== null && customer && shipToCode === customer.code) shipToCode = null;
+  return { ...snap, customer, shipToCode };
 }
 
 /**

@@ -12,6 +12,10 @@ export type Customer = {
   // 2026-05-13). Null when no keyword row for the customer has a
   // non-null area; dropdown then renders just the code.
   area?: string | null;
+  // JSW customer-code switch (2026-12-06): the dealer's OLD (Saturn) code, from
+  // the payload. DISPLAY + SEARCH ONLY — never stored with an order and never
+  // read by an email builder (billing pastes the email's code into SAP).
+  saturnCode?: string | null;
 };
 
 export type Product = {

@@ -6,6 +6,7 @@
 // from here. Do not merge the two mechanisms.
 
 import type { PoDraft } from "@/app/po/po-page";
+import { plainCustomer, remapOrderSnapshot, type CodeEntry, type CodeIndex } from "@/lib/customers/old-code";
 
 const STORAGE_KEY = "po_saved_drafts";
 const MAX_DRAFTS = 20;
@@ -62,8 +63,29 @@ export function newDraftId(): string {
 export function upsertSavedDraft(draft: SavedDraft): void {
   const store = readStore();
   const others = store.drafts.filter((d) => d.id !== draft.id);
-  const next = [draft, ...others].slice(0, MAX_DRAFTS);
+  // JSW switch (2026-12-06): the stored dealer is { name, code, area } only — never saturnCode.
+  const clean: SavedDraft = draft.snapshot?.customer
+    ? { ...draft, snapshot: { ...draft.snapshot, customer: plainCustomer(draft.snapshot.customer) } }
+    : draft;
+  const next = [clean, ...others].slice(0, MAX_DRAFTS);
   writeStore({ version: 1, drafts: next });
+}
+
+// JSW customer-code switch (2026-12-06): a named draft whose dealer or
+// "Name (code)" ship-to carries an OLD code gets the new one. Written once,
+// only if something moved. Codes in neither list are left exactly as stored.
+export function remapSavedDraftCodes<T extends CodeEntry>(index: CodeIndex<T>): boolean {
+  const store = readStore();
+  let changed = false;
+  const next = store.drafts.map((d) => {
+    if (!d || !d.snapshot) return d;
+    const snap = remapOrderSnapshot(d.snapshot, index);
+    if (snap === d.snapshot) return d;
+    changed = true;
+    return { ...d, snapshot: snap };
+  });
+  if (changed) writeStore({ version: 1, drafts: next });
+  return changed;
 }
 
 export function removeSavedDraft(id: string): void {

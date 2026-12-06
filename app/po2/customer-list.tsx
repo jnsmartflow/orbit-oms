@@ -1,6 +1,10 @@
 "use client";
 
+import { useMemo } from "react";
 import { ChevronRight, Check } from "lucide-react";
+// 🔴 CONTAINMENT EXCEPTION 3 (2026-12-06, JSW code switch) — the one shared
+// renderer for "OLD → NEW · AREA", read-only. See po-v2-page.tsx's header.
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 import {
   DIVIDER, FAINT, INK, MUTED, STAR, VIOLET, VIOLET_BG,
   searchCustomers,
@@ -78,9 +82,11 @@ function StarGlyph({ filled }: { filled: boolean }): React.JSX.Element {
  * open the dealer instead of starring him.
  */
 export function CustomerRow({
-  name, code, area, current = false, starred, onPick, onToggleStar,
+  name, code, area, saturnCode = null, current = false, starred, onPick, onToggleStar,
 }: {
   name: string; code: string; area: string | null;
+  /** The OLD code (JSW switch) — drawn grey before the new one; null draws today's line. */
+  saturnCode?: string | null;
   /** Marks the dealer already on the order: tinted, with a tick not a chevron. */
   current?: boolean;
   starred: boolean;
@@ -113,9 +119,13 @@ export function CustomerRow({
             a different baseline rhythm from the code beside them. */}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px]" style={{ color: INK }}>{name}</span>
-          <span className="block truncate font-mono text-[12px]" style={{ color: MUTED }}>
-            {code}{area ? ` · ${area}` : ""}
-          </span>
+          {/* "102425 → 81049550 · ADAJAN": old code + arrow in FAINT, the rest
+              MUTED as before. One line; the area truncates, never the codes. */}
+          <CustomerCodeLine
+            code={code} saturnCode={saturnCode} area={area}
+            className="font-mono text-[12px]" style={{ color: MUTED }}
+            oldStyle={{ color: FAINT }}
+          />
         </span>
       </button>
 
@@ -179,11 +189,19 @@ export function CustomerListBody({
 }): React.JSX.Element | null {
   const trimmed = query.trim();
   const starCodes = new Set(starred.map((s) => s.code));
+  // Stored stars carry no old code — the live list does. Looked up by code so a
+  // starred row shows the same "OLD → NEW" as the search row for that dealer.
+  const saturnByCode = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of customers) if (c.saturnCode) m.set(c.code, c.saturnCode);
+    return m;
+  }, [customers]);
 
   const row = (c: ApiCustomer, keyPrefix: string): React.JSX.Element => (
     <CustomerRow
       key={`${keyPrefix}-${c.code}`}
       name={c.name} code={c.code} area={c.area}
+      saturnCode={c.saturnCode ?? saturnByCode.get(c.code) ?? null}
       current={currentCode === c.code}
       starred={starCodes.has(c.code)}
       onPick={() => onPick(c)}

@@ -50,15 +50,30 @@ export async function GET(
   const cutoff = new Date(Date.now() - THIRTY_DAYS_MS);
 
   // Sequential awaits — no prisma.$transaction (CLAUDE_CORE.md §3).
-  const order = await prisma.mo_orders.findFirst({
+  const orderSelect = { id: true, receivedAt: true, soNumber: true } as const;
+  let order = await prisma.mo_orders.findFirst({
     where:    { customerCode, receivedAt: { gte: cutoff } },
     orderBy:  { receivedAt: "desc" },
-    select: {
-      id:         true,
-      receivedAt: true,
-      soNumber:   true,
-    },
+    select:   orderSelect,
   });
+
+  // JSW code switch (2026-12-06): mail orders received before the switch keep
+  // the OLD code. Nothing under the new code in 30 days → try this dealer's old
+  // (Saturn) code, so the last order still shows during the first month. Two
+  // extra reads, only on a miss.
+  if (!order) {
+    const dealer = await prisma.delivery_point_master.findUnique({
+      where:  { customerCode },
+      select: { saturnCustomerCode: true },
+    });
+    if (dealer?.saturnCustomerCode) {
+      order = await prisma.mo_orders.findFirst({
+        where:    { customerCode: dealer.saturnCustomerCode, receivedAt: { gte: cutoff } },
+        orderBy:  { receivedAt: "desc" },
+        select:   orderSelect,
+      });
+    }
+  }
 
   if (!order) {
     return NextResponse.json({ lastOrder: null });

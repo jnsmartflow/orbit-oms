@@ -11,6 +11,7 @@
 
 import type { Bill, Customer } from "@/app/(place-order)/place-order/types";
 import type { EmailCallTarget, EmailDispatch, EmailMarker } from "./email";
+import { plainCustomer, remapOrderSnapshot, remapTarget, type CodeEntry, type CodeIndex } from "@/lib/customers/old-code";
 
 const STORAGE_KEY = "orbitoms_place_order_draft_v2";
 const TTL_MS      = 24 * 60 * 60 * 1000;
@@ -73,7 +74,8 @@ export function saveDraft(customer: Customer, snapshot: DraftSnapshot): void {
   const store = readStore();
   store.byCustomer[customer.code] = {
     ...snapshot,
-    customer,
+    // JSW switch (2026-12-06): { name, code, area } only — never saturnCode.
+    customer: plainCustomer(customer),
     updatedAt: Date.now(),
   };
   writeStore(store);
@@ -102,6 +104,31 @@ export function loadDraft(customerCode: string): DraftSnapshot | null {
     crossDepot:   typeof entry.crossDepot === "string" ? entry.crossDepot : null,
     notes:        typeof entry.notes === "string" ? entry.notes : "",
   };
+}
+
+// JSW customer-code switch (2026-12-06): drafts are KEYED by customer code,
+// so a draft saved under a dealer's OLD code is moved to the NEW code's key
+// (its customer and "Name (code)" ship-to remapped too). If a draft already
+// sits under the new code, the more recently updated one wins. Written once,
+// only if something moved; codes in neither list are left exactly as stored.
+export function remapDraftCodes<T extends CodeEntry>(index: CodeIndex<T>): boolean {
+  const store = readStore();
+  let changed = false;
+  const next: Record<string, StoredEntry> = {};
+  const put = (key: string, e: StoredEntry): void => {
+    const have = next[key];
+    if (!have || (e.updatedAt ?? 0) > (have.updatedAt ?? 0)) next[key] = e;
+  };
+  for (const [key, entry] of Object.entries(store.byCustomer)) {
+    if (!entry) continue;
+    const hit = remapTarget(key, index);
+    const snap = remapOrderSnapshot(entry, index);
+    if (!hit && snap === entry) { put(key, entry); continue; }
+    changed = true;
+    put(hit ? hit.code : key, snap);
+  }
+  if (changed) writeStore({ byCustomer: next });
+  return changed;
 }
 
 export function clearDraft(customerCode: string): void {

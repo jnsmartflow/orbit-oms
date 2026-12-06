@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { packToMl, formatPack } from "@/lib/place-order/pack";
+import { loadSaturnByCode } from "@/lib/customers/saturn-codes";
 
 // The /so-lab catalogue payload (C.2a, 2026-10-01) — { customers, products },
 // the SAME shape /api/order/data returns, so the forked board reads it unchanged.
@@ -18,7 +19,8 @@ import { packToMl, formatPack } from "@/lib/place-order/pack";
 // Sequential awaits — never prisma.$transaction (CORE §3).
 
 export type SoCatalogue = {
-  customers: { name: string; code: string; area: string | null }[];
+  /** saturnCode = the OLD code (JSW switch 2026-12-06), display + search only. */
+  customers: { name: string; code: string; area: string | null; saturnCode: string | null }[];
   products: unknown[];
 };
 
@@ -38,6 +40,11 @@ export async function buildSoCatalogue(): Promise<SoCatalogue> {
       select:  { customerCode: true, customerName: true, area: true },
       orderBy: { customerName: "asc" },
     });
+
+    // JSW code switch (2026-12-06): old code per customer, ONE query. NOT the
+    // "safe" variant — this builder throws on any error by design (503, and
+    // unstable_cache never stores a throw).
+    const saturnByCode = await loadSaturnByCode();
 
     const indexRows = await prisma.mo_order_form_index_v2.findMany({
       where:   { isActive: true },
@@ -66,7 +73,7 @@ export async function buildSoCatalogue(): Promise<SoCatalogue> {
     });
 
     // ── Customers — dedupe by code, carry first non-null area ──────────
-    const byCode = new Map<string, { name: string; code: string; area: string | null }>();
+    const byCode = new Map<string, { name: string; code: string; area: string | null; saturnCode: string | null }>();
     for (const r of custRows) {
       if (!r.customerCode) continue;
       const existing = byCode.get(r.customerCode);
@@ -75,6 +82,8 @@ export async function buildSoCatalogue(): Promise<SoCatalogue> {
           name: r.customerName,
           code: r.customerCode,
           area: r.area ?? null,
+          // JSW code switch (2026-12-06): the OLD code, display + search only.
+          saturnCode: saturnByCode.get(r.customerCode) ?? null,
         });
       } else if (existing.area === null && r.area) {
         existing.area = r.area;

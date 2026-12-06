@@ -932,6 +932,13 @@ model contact_role_master {
 model delivery_point_master {
   id                       Int                       @id @default(autoincrement())
   customerCode             String                    @unique
+  // JSW code switch (2026-12-06): customerCode holds the NEW 8-digit JSW code;
+  // this holds the OLD 6-7 digit SAP ("Saturn") code, NULL for customers without
+  // a JSW code. Reference + search only — never matched as the primary code and
+  // never put in an order email. Applied by hand in the SQL Editor. The live
+  // index is a PARTIAL UNIQUE (WHERE "saturnCustomerCode" IS NOT NULL), which
+  // Prisma 5 cannot express — so no @unique here; it exists live, do not "add" it.
+  saturnCustomerCode       String?
   customerName             String
   areaId                   Int
   area                     area_master               @relation(fields: [areaId], references: [id])

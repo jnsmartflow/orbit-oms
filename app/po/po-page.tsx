@@ -11,14 +11,21 @@ import { emailLineLabel, renderOrderBody, buildSubject, type OrderBodyBill, type
 import { getSecondLine, isVariantQualifierTab } from "@/lib/place-order/sub-product-descriptors";
 import {
   loadSavedDrafts, upsertSavedDraft, removeSavedDraft, newDraftId,
-  draftSummary, formatSavedAt, type SavedDraft,
+  draftSummary, formatSavedAt, type SavedDraft, remapSavedDraftCodes,
 } from "@/lib/place-order/saved-drafts";
 import {
-  loadSentOrders, addSentOrder, removeSentOrder, newSentId, type SentOrder,
+  loadSentOrders, addSentOrder, removeSentOrder, newSentId, type SentOrder, remapSentOrderCodes,
 } from "@/lib/place-order/sent-orders";
 import {
-  loadFavs, addFav, removeFav, isFav, type FavCustomer,
+  loadFavs, addFav, removeFav, isFav, type FavCustomer, remapFavCodes,
 } from "@/lib/place-order/fav-customers";
+// JSW customer-code switch (2026-12-06): old-code search, the stored-code
+// remap, and the ONE "OLD → NEW · AREA" renderer shared by every order page.
+import {
+  buildCodeIndex, plainCustomer, remapCodeRows, remapOrderSnapshot, remapShipToText,
+  remapTarget, saturnIncludes, type CodeEntry, type CodeIndex,
+} from "@/lib/customers/old-code";
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 import SplashScreen from "./splash-screen";
 
 // "N bills" for a Drafts/Sent list row or the receipt's Total — units
@@ -364,7 +371,8 @@ function loadPoDraft(): Omit<PoDraft, "updatedAt"> | null {
 function savePoDraft(snapshot: Omit<PoDraft, "updatedAt">): void {
   if (typeof window === "undefined") return;
   try {
-    const entry: PoDraft = { ...snapshot, updatedAt: Date.now() };
+    // JSW switch (2026-12-06): the stored dealer is { name, code, area } only — never saturnCode.
+    const entry: PoDraft = { ...snapshot, customer: plainCustomer(snapshot.customer), updatedAt: Date.now() };
     window.localStorage.setItem(PO_DRAFT_KEY, JSON.stringify(entry));
   } catch {
     // Quota exceeded / private mode — silently drop. The email is the record
@@ -429,6 +437,41 @@ function addRecent(c: Customer): RecentCustomer[] {
     }
   }
   return next;
+}
+
+// JSW customer-code switch (2026-12-06): this page's OWN two keys —
+// orbitoms_po_draft and po_recent_customers — remapped once, after the dealer
+// list arrives. A stored OLD code becomes the fresh list entry (the draft's
+// "Name (code)" ship-to too); a code in neither list is left exactly as stored.
+// Each key written at most once, only if something moved; never throws.
+function remapPoLocalCodes<T extends CodeEntry>(index: CodeIndex<T>): { draft: boolean; recents: boolean } {
+  const out = { draft: false, recents: false };
+  if (typeof window === "undefined") return out;
+  try {
+    const raw = window.localStorage.getItem(PO_DRAFT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as PoDraft | null) : null;
+    if (parsed && parsed.customer && typeof parsed.customer.code === "string") {
+      const next = remapOrderSnapshot(parsed, index);
+      if (next !== parsed) {
+        window.localStorage.setItem(PO_DRAFT_KEY, JSON.stringify(next));
+        out.draft = true;
+      }
+    }
+  } catch {
+    /* best-effort — a draft we cannot read is left alone */
+  }
+  const recents = remapCodeRows(getRecents(), index, (r, hit) => ({
+    name: hit.name, code: hit.code, area: hit.area ?? null, ts: r.ts,
+  }));
+  if (recents) {
+    try {
+      window.localStorage.setItem(PO_RECENTS_KEY, JSON.stringify(recents));
+      out.recents = true;
+    } catch {
+      /* quota / private mode — best-effort */
+    }
+  }
+  return out;
 }
 
 function clearRecents(): void {
@@ -763,8 +806,23 @@ export default function PoPage(): React.JSX.Element {
     fetch("/api/order/data")
       .then((r) => r.json())
       .then((data: { customers?: Customer[]; products?: Product[] }) => {
-        setCustomers(data.customers ?? []);
+        const list = data.customers ?? [];
+        setCustomers(list);
         setProducts(data.products ?? []);
+        // JSW code switch (2026-12-06): every stored OLD code → the fresh list
+        // entry, ONCE, now that the list is here. Drafts / Sent are read from
+        // storage at render, so they need no state refresh; the restored order
+        // already sits in state and is corrected there too.
+        if (list.length > 0) {
+          const index = buildCodeIndex(list);
+          const local = remapPoLocalCodes(index);
+          if (local.recents) setRecents(getRecents());
+          if (remapFavCodes(index)) setFavs(loadFavs());
+          remapSavedDraftCodes(index);
+          remapSentOrderCodes(index);
+          setSelectedCust((prev) => (prev ? (remapTarget(prev.code, index) ?? prev) : prev));
+          setShipTo((prev) => remapShipToText(prev, index) ?? prev);
+        }
       })
       .catch(() => { /* silent — search just shows nothing */ })
       .finally(() => setDataLoading(false));
@@ -1139,11 +1197,20 @@ export default function PoPage(): React.JSX.Element {
     [favs, selectedCust],
   );
 
+  // JSW code switch (2026-12-06): new code → old code, for the grey "OLD →"
+  // on rows whose object carries none (favourites, a restored draft).
+  const saturnByCode = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of customers) if (c.saturnCode) m.set(c.code, c.saturnCode);
+    return m;
+  }, [customers]);
+
   const custSuggestions = useMemo<Customer[]>(() => {
     if (custQuery.length < 2) return [];
     const q = custQuery.toLowerCase();
+    // The OLD code matches on the same includes() rule as the new one.
     return customers
-      .filter((c) => c.name.toLowerCase().includes(q) || c.code.includes(q))
+      .filter((c) => c.name.toLowerCase().includes(q) || c.code.includes(q) || saturnIncludes(c.saturnCode, q))
       .slice(0, 5);
   }, [custQuery, customers]);
 
@@ -1542,7 +1609,7 @@ export default function PoPage(): React.JSX.Element {
     if (shipTo.length < 2) return [];
     const q = shipTo.toLowerCase();
     return customers
-      .filter((c) => c.name.toLowerCase().includes(q) || c.code.includes(q))
+      .filter((c) => c.name.toLowerCase().includes(q) || c.code.includes(q) || saturnIncludes(c.saturnCode, q))
       .slice(0, 5);
   }, [shipTo, customers]);
 
@@ -2384,9 +2451,11 @@ export default function PoPage(): React.JSX.Element {
                 <div className="text-[16px] font-bold text-gray-900 leading-tight truncate">
                   {selectedCust.name}
                 </div>
-                <div className="text-[12px] text-gray-500 leading-tight truncate mt-px">
-                  {selectedCust.code}{selectedCust.area ? ` · ${selectedCust.area}` : ""}
-                </div>
+                <CustomerCodeLine
+                  code={selectedCust.code} area={selectedCust.area}
+                  saturnCode={selectedCust.saturnCode ?? saturnByCode.get(selectedCust.code)}
+                  className="text-[12px] text-gray-500 leading-tight mt-px" oldClassName="text-gray-400"
+                />
               </div>
               {/* Favourite star — filled amber = favourited, outline grey = not.
                   Same plain icon-only treatment as the Mail Orders gold star
@@ -2721,10 +2790,11 @@ export default function PoPage(): React.JSX.Element {
                     <div className="w-1.5 h-1.5 rounded-full bg-ink-400 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-[14px] text-gray-900 truncate">{c.name}</p>
-                      <p className="text-[12px] text-gray-400 font-mono mt-0.5 truncate">
-                        {c.code}
-                        {c.area && <span className="font-sans"> · {c.area}</span>}
-                      </p>
+                      <CustomerCodeLine
+                        code={c.code} saturnCode={c.saturnCode} area={c.area}
+                        className="text-[12px] text-gray-400 font-mono mt-0.5"
+                        areaClassName="font-sans" oldClassName="text-gray-400"
+                      />
                     </div>
                   </button>
                 ))}
@@ -2760,9 +2830,10 @@ export default function PoPage(): React.JSX.Element {
                         </span>
                         <span className="flex-1 min-w-0">
                           <span className="block text-[15px] font-medium text-[#1d2939] truncate">{f.name}</span>
-                          <span className="block text-[12px] text-[#667085] truncate mt-0.5">
-                            {f.code}{f.area ? ` · ${f.area}` : ""}
-                          </span>
+                          <CustomerCodeLine
+                            code={f.code} saturnCode={saturnByCode.get(f.code)} area={f.area}
+                            className="text-[12px] text-[#667085] mt-0.5" oldClassName="text-gray-400"
+                          />
                         </span>
                         <ChevronRight className="w-[16px] h-[16px] text-[#98a2b3] shrink-0" />
                       </button>
@@ -2921,10 +2992,11 @@ export default function PoPage(): React.JSX.Element {
                       <div className="w-1.5 h-1.5 rounded-full bg-ink-400 shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-[14px] text-gray-900 truncate">{c.name}</p>
-                        <p className="text-[12px] text-gray-400 font-mono mt-0.5 truncate">
-                          {c.code}
-                          {c.area && <span className="font-sans"> · {c.area}</span>}
-                        </p>
+                        <CustomerCodeLine
+                          code={c.code} saturnCode={c.saturnCode} area={c.area}
+                          className="text-[12px] text-gray-400 font-mono mt-0.5"
+                          areaClassName="font-sans" oldClassName="text-gray-400"
+                        />
                       </div>
                     </button>
                   ))}

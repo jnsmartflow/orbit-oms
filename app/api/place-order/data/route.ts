@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { packToMl, formatPack } from "@/lib/place-order/pack";
+import { loadSaturnByCodeSafe } from "@/lib/customers/saturn-codes";
 
 // Endpoint serving customer + product data to the desktop Place Order page
 // at /place-order. The live endpoint /api/order/data continues to serve the
@@ -66,6 +67,10 @@ export async function GET(): Promise<NextResponse> {
       orderBy: { customerName: "asc" },
     });
 
+    // JSW code switch (2026-12-06): old code per customer, ONE query. Its own
+    // try/catch — a failure sends saturnCode null, never an empty catalogue.
+    const saturnByCode = await loadSaturnByCodeSafe("/api/place-order/data");
+
     const indexRows = await prisma.mo_order_form_index_v2.findMany({
       where:   { isActive: true },
       select: {
@@ -109,7 +114,7 @@ export async function GET(): Promise<NextResponse> {
     // later value instead of silently dropping it. JS Map preserves
     // insertion order, so the orderBy customerName ASC ordering is
     // preserved in the output array.
-    const byCode = new Map<string, { name: string; code: string; area: string | null }>();
+    const byCode = new Map<string, { name: string; code: string; area: string | null; saturnCode: string | null }>();
     for (const r of custRows) {
       if (!r.customerCode) continue;
       const existing = byCode.get(r.customerCode);
@@ -118,6 +123,8 @@ export async function GET(): Promise<NextResponse> {
           name: r.customerName,
           code: r.customerCode,
           area: r.area ?? null,
+          // JSW code switch (2026-12-06): the OLD code, display + search only.
+          saturnCode: saturnByCode.get(r.customerCode) ?? null,
         });
       } else if (existing.area === null && r.area) {
         existing.area = r.area;

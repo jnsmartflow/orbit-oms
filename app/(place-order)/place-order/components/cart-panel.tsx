@@ -6,6 +6,10 @@ import { formatPack, packStep, packToKg, packToLitres, parsePackKey, sortPacks }
 import type { EmailCallTarget, EmailDispatch, EmailMarker } from "@/lib/place-order/email";
 import { getBaseAliasDisplay } from "@/lib/place-order/base-aliases";
 import { emailLineLabel } from "@/lib/place-order/email";
+// JSW customer-code switch (2026-12-06): the old-code search rule and the ONE
+// "OLD → NEW · AREA" renderer shared by every order page.
+import { saturnIncludes } from "@/lib/customers/old-code";
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 
 // Cart panel — right pane (340px) per v4 mockup. Renders ONLY the active
 // bill's lines, grouped by sub-product. Multi-bill workflow preserved
@@ -157,7 +161,7 @@ export default function CartPanel({
   const dealerSuggestions = useMemo<Customer[]>(() => {
     const q = dealerQuery.trim();
     if (q.length < 4) return [];
-    if (/^\d+$/.test(q)) return customers.filter((c) => c.code.includes(q)).slice(0, 8);
+    if (/^\d+$/.test(q)) return customers.filter((c) => c.code.includes(q) || saturnIncludes(c.saturnCode, q)).slice(0, 8);
     const lower = q.toLowerCase();
     return customers.filter((c) => c.name.toLowerCase().includes(lower)).slice(0, 8);
   }, [dealerQuery, customers]);
@@ -169,7 +173,7 @@ export default function CartPanel({
     if (q.length < 4) return [];
     const lower = q.toLowerCase();
     const digitsOnly = /^\d+$/.test(q);
-    if (digitsOnly) return customers.filter((c) => c.code.includes(q)).slice(0, 8);
+    if (digitsOnly) return customers.filter((c) => c.code.includes(q) || saturnIncludes(c.saturnCode, q)).slice(0, 8);
     return customers.filter((c) => c.name.toLowerCase().includes(lower)).slice(0, 8);
   }, [shipTo, customers]);
 
@@ -209,7 +213,11 @@ export default function CartPanel({
       {customer && (
         <div className="px-4 py-3 border-b border-gray-200">
           <div className="text-[13px] font-semibold text-gray-900 truncate">{customer.name}</div>
-          <div className="text-[10.5px] text-gray-400 font-mono truncate">{customer.code}</div>
+          <CustomerCodeLine
+            code={customer.code}
+            saturnCode={customer.saturnCode ?? customers.find((c) => c.code === customer.code)?.saturnCode}
+            className="text-[10.5px] text-gray-400 font-mono" oldClassName="text-gray-400"
+          />
         </div>
       )}
 
@@ -522,9 +530,11 @@ export default function CartPanel({
                         >
                           <span className="flex-1 min-w-0">
                             <span className="block text-[13px] text-gray-900 truncate">{c.name}</span>
-                            <span className="block text-[11px] text-gray-400 font-mono truncate">
-                              {c.code}{c.area && <span className="font-sans"> · {c.area}</span>}
-                            </span>
+                            <CustomerCodeLine
+                              code={c.code} saturnCode={c.saturnCode} area={c.area}
+                              className="text-[11px] text-gray-400 font-mono"
+                              areaClassName="font-sans" oldClassName="text-gray-400"
+                            />
                           </span>
                         </button>
                       ))}
@@ -570,9 +580,11 @@ export default function CartPanel({
                       >
                         <span className="flex-1 min-w-0">
                           <span className="block text-[13px] text-gray-900 truncate">{c.name}</span>
-                          <span className="block text-[11px] text-gray-400 font-mono truncate">
-                            {c.code}{c.area && <span className="font-sans"> · {c.area}</span>}
-                          </span>
+                          <CustomerCodeLine
+                            code={c.code} saturnCode={c.saturnCode} area={c.area}
+                            className="text-[11px] text-gray-400 font-mono"
+                            areaClassName="font-sans" oldClassName="text-gray-400"
+                          />
                         </span>
                       </button>
                     ))}

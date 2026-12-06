@@ -15,6 +15,10 @@
 // before adding a second import; the bar is "a copy would be silently wrong",
 // not "this would be convenient".
 import { packKey, packStep, sortPacks } from "@/lib/place-order/pack";
+// 🔴 CONTAINMENT EXCEPTION 3 (2026-12-06, JSW code switch): the old-code search
+// rule, read-only, from lib/customers/old-code.ts — one rule for every order
+// page, so old-code search can never drift between them. Pure, import-free.
+import { saturnIncludes, saturnStartsWith } from "@/lib/customers/old-code";
 
 // ── Design tokens ──────────────────────────────────────────────────────────
 //
@@ -181,7 +185,10 @@ export type ApiProduct = {
   packs:        ApiPack[];
 };
 
-export type ApiCustomer = { name: string; code: string; area: string | null };
+// saturnCode (JSW switch, 2026-12-06): the dealer's OLD code, from the payload.
+// Display + search ONLY — optional because stored copies (stars, drafts) never
+// carry it, and no email builder may ever read it.
+export type ApiCustomer = { name: string; code: string; area: string | null; saturnCode?: string | null };
 export type ApiPayload  = { customers: ApiCustomer[]; products: ApiProduct[] };
 
 // ── Board ──────────────────────────────────────────────────────────────────
@@ -1944,11 +1951,13 @@ export function searchCustomers(customers: ApiCustomer[], rawQuery: string): Api
   const codePrefix: ApiCustomer[] = [];
   const nameHits:   ApiCustomer[] = [];
   const codeSub:    ApiCustomer[] = [];
+  // JSW switch (2026-12-06): the OLD code joins both code tiers on the same
+  // rule as the new one — typing "102425" finds the dealer now at 81049550.
   for (const c of customers) {
     const code = c.code.toLowerCase();
-    if (code.startsWith(q))                    codePrefix.push(c);
-    else if (c.name.toLowerCase().includes(q)) nameHits.push(c);
-    else if (code.includes(q))                 codeSub.push(c);
+    if (code.startsWith(q) || saturnStartsWith(c.saturnCode, q))   codePrefix.push(c);
+    else if (c.name.toLowerCase().includes(q))                     nameHits.push(c);
+    else if (code.includes(q) || saturnIncludes(c.saturnCode, q))  codeSub.push(c);
   }
   const byName = (a: ApiCustomer, b: ApiCustomer): number => a.name.localeCompare(b.name);
   codePrefix.sort(byName);

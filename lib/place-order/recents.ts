@@ -7,6 +7,7 @@
 // lib/place-order/draft-storage.ts.
 
 import type { Customer } from "@/app/(place-order)/place-order/types";
+import { remapCodeRows, type CodeEntry, type CodeIndex } from "@/lib/customers/old-code";
 
 const RECENTS_KEY = "place_order_recent_customers";
 const RECENTS_CAP = 10;
@@ -43,6 +44,23 @@ export function getRecents(): RecentCustomer[] {
   } catch {
     return [];
   }
+}
+
+// JSW customer-code switch (2026-12-06): recents saved under an OLD code become
+// the fresh list entry (stamp kept), de-duplicated newest-first. Written once,
+// only if something moved; never throws. A code in neither list is kept as is.
+export function remapRecentCodes<T extends CodeEntry>(index: CodeIndex<T>): boolean {
+  if (typeof window === "undefined") return false;
+  const next = remapCodeRows(getRecents(), index, (r, hit) => ({
+    name: hit.name, code: hit.code, area: hit.area ?? null, stamp: r.stamp,
+  }));
+  if (!next) return false;
+  try {
+    window.localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+  } catch {
+    // Quota / private mode — best-effort, drop silently.
+  }
+  return true;
 }
 
 // Unshift this customer to the front, dedupe by code (newest wins), cap 10,
