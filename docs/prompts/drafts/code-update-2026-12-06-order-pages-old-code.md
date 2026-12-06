@@ -4,7 +4,7 @@ Follows `code-discovery-2026-12-06-customer-code-switch.md` (§B rows 18–19, �
 code switch data swap is live. `delivery_point_master."customerCode"` is the new 8-digit JSW code;
 `"saturnCustomerCode"` holds the old 6–7 digit code (NULL for the 234 customers without a JSW code).
 
-**Commit:** see the hash in the session report (this file ships in the same commit).
+**Commit:** `6275bcf4` (code + this draft); this hash line added in a docs follow-up commit.
 Schema: no DDL in this change. `saturnCustomerCode` was added live by the data swap; this commit
 only hand-mirrors it into `prisma/schema.prisma` + `npx prisma generate`.
 
