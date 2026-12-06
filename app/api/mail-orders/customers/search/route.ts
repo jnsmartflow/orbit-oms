@@ -54,5 +54,53 @@ export async function GET(req: Request): Promise<NextResponse> {
     if (customers.length >= 20) break;
   }
 
+  // JSW customer-code switch (2026-12-06) — a digits-only query also searches
+  // the master, in the same order as matchCustomer's Step 0: by NEW code prefix
+  // (dealers not on the keyword list), then by OLD (Saturn) code prefix.
+  // Returns NEW codes only, never the old code. Master-only dealers carry the
+  // master's area name and null delivery type / route (the picker shows those
+  // as blank, exactly as a keyword row with nulls). Sequential awaits; a
+  // failure here keeps the keyword results.
+  if (/^\d+$/.test(q) && customers.length < 20) {
+    try {
+      const select = { customerCode: true, customerName: true, area: { select: { name: true } } } as const;
+      const byNew = await prisma.delivery_point_master.findMany({
+        where: { customerCode: { startsWith: q }, isActive: true },
+        select, orderBy: { customerCode: "asc" }, take: 20,
+      });
+      const byOld = await prisma.delivery_point_master.findMany({
+        where: { saturnCustomerCode: { startsWith: q }, isActive: true },
+        select, orderBy: { saturnCustomerCode: "asc" }, take: 20,
+      });
+      // 6–8 digit codes only — the same guard as matchCustomer: the master also
+      // holds "0" (DUMMY) and a 10-digit phone number used as a code.
+      const extra = [...byNew, ...byOld].filter((m) => /^\d{6,8}$/.test(m.customerCode) && !seen.has(m.customerCode));
+      // A dealer that IS on the keyword list keeps its keyword row (area /
+      // delivery type / route) even when found through the master.
+      const kwRows = extra.length > 0
+        ? await prisma.mo_customer_keywords.findMany({
+            where: { customerCode: { in: extra.map((m) => m.customerCode) } },
+          })
+        : [];
+      const kwByCode = new Map<string, (typeof kwRows)[number]>();
+      for (const k of kwRows) if (!kwByCode.has(k.customerCode)) kwByCode.set(k.customerCode, k);
+      for (const m of extra) {
+        if (customers.length >= 20) break;
+        if (seen.has(m.customerCode)) continue;
+        seen.add(m.customerCode);
+        const k = kwByCode.get(m.customerCode);
+        customers.push({
+          customerCode: m.customerCode,
+          customerName: k?.customerName ?? m.customerName,
+          area: k ? k.area : (m.area?.name ?? null),
+          deliveryType: k?.deliveryType ?? null,
+          route: k?.route ?? null,
+        });
+      }
+    } catch (err) {
+      console.error("[Customer Search] master / saturn lookup failed — keyword results only", err);
+    }
+  }
+
   return NextResponse.json({ customers });
 }

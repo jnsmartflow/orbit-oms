@@ -318,6 +318,12 @@ export async function matchCustomer(
         };
       }
 
+      // Steps 0b + 0c — JSW customer-code switch (2026-12-06): the master
+      // (a new code not on the keyword list, or an OLD Saturn code → its new
+      // code). Only ever answers the NEW code. Null → name scoring as before.
+      const viaMaster = await matchCodeViaMaster(codePrefix);
+      if (viaMaster) return viaMaster;
+
       // Code not found — fall through with namePart if available
       if (namePart) {
         return matchByKeywords(namePart);
@@ -331,6 +337,69 @@ export async function matchCustomer(
     console.error("[Customer Match] Error:", error);
     return UNMATCHED;
   }
+}
+
+// ── Step 0b / 0c: code → delivery_point_master (JSW switch, 2026-12-06) ────
+//
+// Runs ONLY after the code missed mo_customer_keywords (step 0a):
+//   0b  delivery_point_master."customerCode" = code — a NEW code whose dealer is
+//       not on the keyword list (1,629 active dealers on 2026-12-06).
+//   0c  delivery_point_master."saturnCustomerCode" = code — an OLD code; the
+//       keyword list is re-checked with its NEW code first (keyword name wins),
+//       else the master row is used.
+// Answers "exact" with the NEW code and a name, or null (caller falls through
+// to name scoring). 🔴 NEVER returns the old code.
+//
+// Guards: 6–8 digits only — every real SAP / JSW code is 6, 7 or 8 digits; the
+// master also holds "0" (DUMMY) and one 10-digit phone number used as a code,
+// and a phone number in a subject must not become an exact dealer. Active rows
+// only (the same rule as delivery-match.ts). ORB- codes cannot reach here
+// (digits only).
+// A master-only dealer has no keyword row, so the list route shows its area /
+// route / delivery type as null — a documented, harmless gap.
+
+const MASTER_CODE_RE = /^\d{6,8}$/;
+
+async function matchCodeViaMaster(code: string): Promise<CustomerMatchResult | null> {
+  if (!MASTER_CODE_RE.test(code)) return null;
+  // A failure here must not cost the order its name match — swallow, fall through.
+  try {
+    return await matchCodeViaMasterInner(code);
+  } catch (err) {
+    console.error(`[Customer Match] master/saturn lookup failed for ${code} — falling back to name`, err);
+    return null;
+  }
+}
+
+async function matchCodeViaMasterInner(code: string): Promise<CustomerMatchResult | null> {
+
+  // 0b — the code is a current (new) code that only the master knows.
+  const byNew = await prisma.delivery_point_master.findFirst({
+    where: { customerCode: code, isActive: true },
+    select: { customerCode: true, customerName: true },
+  });
+  if (byNew) {
+    console.log(`[Customer Match] code ${code} -> ${byNew.customerCode} (master)`);
+    return exactResult(byNew.customerCode, byNew.customerName);
+  }
+
+  // 0c — the code is an OLD (Saturn) code. Partial unique index → one row max.
+  const byOld = await prisma.delivery_point_master.findFirst({
+    where: { saturnCustomerCode: code, isActive: true },
+    select: { customerCode: true, customerName: true },
+  });
+  if (!byOld) return null;
+
+  const kw = await prisma.mo_customer_keywords.findFirst({
+    where: { customerCode: byOld.customerCode },
+    select: { customerName: true },
+  });
+  console.log(`[Customer Match] code ${code} -> ${byOld.customerCode} (saturn${kw ? "" : ", master"})`);
+  return exactResult(byOld.customerCode, kw?.customerName ?? byOld.customerName);
+}
+
+function exactResult(customerCode: string, customerName: string): CustomerMatchResult {
+  return { customerCode, customerName, customerMatchStatus: "exact", customerCandidates: null };
 }
 
 // ── Token-based keyword matching engine (v2) ───────────────────────────────
