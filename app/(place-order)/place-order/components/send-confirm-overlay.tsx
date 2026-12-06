@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { ORDER_TO } from "@/lib/place-order/email";
+import { ORDER_CC, ORDER_TO } from "@/lib/place-order/email";
 
 // Send-confirm overlay (planning doc §8.6).
 //
@@ -54,6 +54,10 @@ export default function SendConfirmOverlay({
           <div className="flex gap-2 text-[11px]">
             <span className="text-gray-400 uppercase tracking-wide w-[60px] shrink-0 pt-0.5">To</span>
             <span className="font-mono text-gray-900">{ORDER_TO}</span>
+          </div>
+          <div className="flex gap-2 text-[11px]">
+            <span className="text-gray-400 uppercase tracking-wide w-[60px] shrink-0 pt-0.5">CC</span>
+            <span className="font-mono text-gray-900">{ORDER_CC}</span>
           </div>
           <div className="flex gap-2 text-[11px]">
             <span className="text-gray-400 uppercase tracking-wide w-[60px] shrink-0 pt-0.5">Subject</span>

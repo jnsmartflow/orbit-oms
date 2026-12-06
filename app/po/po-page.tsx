@@ -26,6 +26,7 @@ import {
   remapTarget, saturnIncludes, type CodeEntry, type CodeIndex,
 } from "@/lib/customers/old-code";
 import { CustomerCodeLine } from "@/components/shared/customer-code-line";
+import { buildOrderMailtoUrl } from "@/lib/place-order/recipients";
 import SplashScreen from "./splash-screen";
 
 // "N bills" for a Drafts/Sent list row or the receipt's Total — units
@@ -97,10 +98,9 @@ const CROSS_DEPOTS = ["Dahisar", "Ahmedabad", "Rajkot", "Pune"] as const;
 // Notes "Quick add" presets — appended into the free-text notes field.
 const NOTE_PRESETS = ["Pls share DPL", "Pls send stickers"] as const;
 
-// Email recipient — orders go to the AkzoNobel depot inbox, which forwards to the
-// parser inbox (surat.order@outlook.com). Diverged from /order before that page
-// was retired 2026-07-27 — /order sent to the parser inbox directly.
-const ORDER_TO = "surat.depot@akzonobel.com";
+// Email recipients (2026-12-06): To the JSW depot inbox, CC the parser inbox —
+// ONE shared source with /po2 and /place-order (lib/place-order/recipients.ts,
+// imported at the top: buildOrderMailtoUrl).
 
 // Sort pack entries KG-last, then by ML magnitude — the SAME comparator the
 // /api/order/data feed + /order use, so the per-line pack order in the email
@@ -2023,7 +2023,7 @@ export default function PoPage(): React.JSX.Element {
 
   function handleSend(): void {
     if (!canSend) return;
-    const url = `mailto:${ORDER_TO}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+    const url = buildOrderMailtoUrl(emailSubject, emailBody);
     // Record this customer in device-local recents BEFORE the reset — this is
     // the ONLY place recents are written.
     if (selectedCust) setRecents(addRecent(selectedCust));
@@ -2098,7 +2098,7 @@ export default function PoPage(): React.JSX.Element {
       callTarget: s.callTarget, marker: s.marker, crossDepot: s.crossDepot, notes: s.notes,
     });
     if (!valid) return;
-    const url = `mailto:${ORDER_TO}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const url = buildOrderMailtoUrl(subject, body);
 
     setRecents(addRecent(s.customer));
     runOverlaySequence("sending");

@@ -13,6 +13,9 @@ import {
   ORDER_TO, buildSubject, emailLineLabel, renderOrderBody,
   type OrderBodyBill, type OrderBodyLine,
 } from "@/lib/place-order/email";
+// Exception 2 also covers lib/place-order/recipients.ts (2026-12-06): the ONE
+// To + CC for every live order page, imported read-only. Pure, no imports.
+import { buildOrderMailtoUrl } from "@/lib/place-order/recipients";
 import type { ApiCustomer, V2CartLine, V2Order } from "./v2-data";
 
 export { ORDER_TO };
@@ -100,11 +103,11 @@ export function buildV2Email(args: {
 }
 
 /**
- * 🔴 NO CC. Built inline exactly as po-page.tsx:1956 does, deliberately NOT
- * via buildMailtoUrl() — that helper appends `cc=surat.order@outlook.com` and
- * is the DESKTOP send path only. /po has never carried the cc, and email.ts's
- * own comment (:62-65) says so. v2 sends to ORDER_TO alone.
+ * To v_surat.depot@jsw.in, CC surat.order@outlook.com (the parser inbox) —
+ * the shared recipients every live order page uses since 2026-12-06
+ * (lib/place-order/recipients.ts). Until then /po2 sent To the AkzoNobel inbox
+ * with NO cc. Subject and body pass through untouched.
  */
 export function buildV2MailtoUrl(subject: string, body: string): string {
-  return `mailto:${ORDER_TO}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return buildOrderMailtoUrl(subject, body);
 }

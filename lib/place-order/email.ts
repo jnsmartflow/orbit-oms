@@ -58,12 +58,12 @@ export type EmailOutput = {
   valid:   boolean;
 };
 
-export const ORDER_TO = "surat.depot@akzonobel.com";
-// Desktop /place-order CCs the parser inbox so app orders land there too.
-// Wired into buildMailtoUrl() ONLY (the desktop send path) — /po builds its
-// own mailto inline and intentionally does NOT carry this CC. (The retired
-// /order did the same.)
-export const ORDER_CC = "surat.order@outlook.com";
+// Recipients live in ONE place since 2026-12-06 (To v_surat.depot@jsw.in, CC
+// the parser inbox) — lib/place-order/recipients.ts. Re-exported here so the
+// existing importers (/po2's v2-email.ts, the send-confirm overlay) keep their
+// import path.
+import { ORDER_TO, ORDER_CC, buildOrderMailtoUrl } from "./recipients";
+export { ORDER_TO, ORDER_CC };
 
 /** One product line in the rendered order body: full name + pack list. */
 export type OrderBodyLine = { name: string; packString: string };
@@ -289,9 +289,6 @@ export function buildEmail(input: EmailInput): EmailOutput {
 }
 
 export function buildMailtoUrl(subject: string, body: string): string {
-  // Desktop send path only — carries the CC to the parser inbox.
-  return `mailto:${ORDER_TO}`
-    + `?cc=${encodeURIComponent(ORDER_CC)}`
-    + `&subject=${encodeURIComponent(subject)}`
-    + `&body=${encodeURIComponent(body)}`;
+  // /place-order's send path — the shared To + CC (recipients.ts).
+  return buildOrderMailtoUrl(subject, body);
 }
