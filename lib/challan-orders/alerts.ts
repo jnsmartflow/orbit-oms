@@ -22,6 +22,7 @@
 import { prisma } from "@/lib/prisma";
 import { CHALLAN_LINKED } from "@/lib/workflow-stages";
 import { sapBillToOf, touchedReason } from "./reconcile";
+import { sameDealer } from "@/lib/customers/old-code";
 
 export type ChallanAlertKind = "DOUBLE_DISPATCH" | "DEALER_MISMATCH" | "CATCH_FAILED";
 
@@ -44,7 +45,7 @@ export async function loadChallanAlerts(): Promise<ChallanAlert[]> {
       id: true,
       soNumber: true,
       orbOrder: {
-        select: { id: true, obdNumber: true, workflowStage: true, isRemoved: true, customer: { select: { customerCode: true, customerName: true } } },
+        select: { id: true, obdNumber: true, workflowStage: true, isRemoved: true, customer: { select: { customerCode: true, customerName: true, saturnCustomerCode: true } } },
       },
     },
   });
@@ -92,7 +93,8 @@ export async function loadChallanAlerts(): Promise<ChallanAlert[]> {
     }
     const billTo = await sapBillToOf(o.obdNumber);
     const orbBillTo = orb.customer?.customerCode ?? null;
-    if (billTo !== null && orbBillTo !== null && billTo !== orbBillTo) {
+    // JSW code switch (2026-12-06): a bill-to under the dealer's NEW or OLD (Saturn) code is the same dealer.
+    if (billTo !== null && orbBillTo !== null && orb.customer && !sameDealer(billTo, orb.customer)) {
       alerts.push({
         ...base,
         kind: "DEALER_MISMATCH",

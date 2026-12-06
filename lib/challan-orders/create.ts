@@ -95,6 +95,19 @@ const POINT_SELECT = {
   area: { select: { deliveryType: { select: { name: true } } } },
 } as const;
 
+/**
+ * A customer-master row by code — the NEW code first; only when no row has it,
+ * the OLD (Saturn) code (JSW code switch, 2026-12-06). The row returned always
+ * carries the NEW customerCode, which is all that is stored downstream. The
+ * caller's isActive refusal is unchanged; an inactive new-code row is NOT
+ * retried by old code (old and new codes never collide).
+ */
+async function findPointByCode(code: string) {
+  const byNew = await prisma.delivery_point_master.findUnique({ where: { customerCode: code }, select: POINT_SELECT });
+  if (byNew) return byNew;
+  return prisma.delivery_point_master.findFirst({ where: { saturnCustomerCode: code }, select: POINT_SELECT });
+}
+
 /** Every re-check of plan §7. Reads only. */
 async function validate(body: CreateChallanOrderRequest): Promise<Validated | Refusal> {
   // 2. Dispatch — Normal or Urgent; Call would hold the order (owner S3-2).
@@ -112,7 +125,7 @@ async function validate(body: CreateChallanOrderRequest): Promise<Validated | Re
   // 3. Bill-to and ship-to dealer: ACTIVE customer-master rows.
   const billCode = typeof body.customerCode === "string" ? body.customerCode.trim() : "";
   const billTo = billCode
-    ? await prisma.delivery_point_master.findUnique({ where: { customerCode: billCode }, select: POINT_SELECT })
+    ? await findPointByCode(billCode)
     : null;
   if (!billTo || !billTo.isActive) {
     return refuse("CUSTOMER_NOT_FOUND", `Customer ${billCode || "(none)"} is not an active customer in the master.`);
@@ -124,12 +137,16 @@ async function validate(body: CreateChallanOrderRequest): Promise<Validated | Re
     const code = typeof body.shipTo.customerCode === "string" ? body.shipTo.customerCode.trim() : "";
     // The billing dealer picked as "another dealer" is simply same-as-billing.
     if (code && code !== billTo.customerCode) {
-      const point = await prisma.delivery_point_master.findUnique({ where: { customerCode: code }, select: POINT_SELECT });
+      const point = await findPointByCode(code);
       if (!point || !point.isActive) {
         return refuse("SHIP_TO_NOT_FOUND", `Ship-to dealer ${code} is not an active customer in the master.`);
       }
-      dealer = { id: point.id, customerCode: point.customerCode, customerName: point.customerName };
-      deliveryType = point.area?.deliveryType?.name ?? null;
+      // The billing dealer's OLD code typed here is the billing dealer — same-as-billing
+      // (decided by row id, JSW switch 2026-12-06).
+      if (point.id !== billTo.id) {
+        dealer = { id: point.id, customerCode: point.customerCode, customerName: point.customerName };
+        deliveryType = point.area?.deliveryType?.name ?? null;
+      }
     } else if (!code) {
       return refuse("SHIP_TO_NOT_FOUND", "Pick the dealer the goods go to, or choose Same as billing.");
     }

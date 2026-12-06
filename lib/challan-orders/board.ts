@@ -199,6 +199,8 @@ export async function loadChallanHistory(args: {
             { obdNumber: { contains: q, mode: "insensitive" } },
             { customer: { customerName: { contains: q, mode: "insensitive" } } },
             { customer: { customerCode: q } },
+            // JSW code switch (2026-12-06): the dealer's OLD (Saturn) code finds it too.
+            { customer: { saturnCustomerCode: q } },
             { challanSoLinks: { some: { soNumber: { contains: q } } } },
           ],
         }

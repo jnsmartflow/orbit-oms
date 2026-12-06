@@ -14,6 +14,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normaliseSoNumber } from "@/lib/billing/telephonic-so";
 import { reconcileSo, type ReconcileResult } from "./reconcile";
+import { sameDealer } from "@/lib/customers/old-code";
 
 const CANCELLED = "cancelled";
 
@@ -60,7 +61,7 @@ export async function pasteSo(args: {
       isChallanOrder: true,
       isRemoved: true,
       workflowStage: true,
-      customer: { select: { customerCode: true, customerName: true } },
+      customer: { select: { customerCode: true, customerName: true, saturnCustomerCode: true } },
     },
   });
   if (!orb || orb.isRemoved || !orb.isChallanOrder) return refuse("NOT_FOUND", "Challan order not found.", 404);
@@ -97,7 +98,9 @@ export async function pasteSo(args: {
       select: { customerCode: true, customerName: true },
     });
     const billToCode = orb.customer?.customerCode ?? null;
-    if (mail !== null && billToCode !== null && mail.customerCode !== billToCode) {
+    // JSW code switch (2026-12-06): a mail order punched before the switch carries the
+    // dealer's OLD code — still the same dealer, no warning.
+    if (mail !== null && billToCode !== null && orb.customer && !sameDealer(mail.customerCode, orb.customer)) {
       return {
         ok: false,
         warning: true,

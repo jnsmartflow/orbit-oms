@@ -36,6 +36,7 @@ import { CHALLAN_DEALER_HOLD_NOTE } from "@/lib/floor/hold-log";
 import { TINT_ASSIGNMENT_ACTIVE_STATUSES } from "@/lib/tint/assignment-status";
 import { challanCheckForcedToFail } from "./check-failed";
 import { mirrorObdHoldSafe } from "@/lib/order-invoices/hold";
+import { sameDealer } from "@/lib/customers/old-code";
 
 const CANCELLED = "cancelled";
 const LIVE_LINK = ["waiting", "linked"];
@@ -158,7 +159,7 @@ export async function reconcileSo(
 
   const orb = await prisma.orders.findUnique({
     where: { id: link.orbOrderId },
-    select: { id: true, obdNumber: true, workflowStage: true, isRemoved: true, customer: { select: { customerCode: true } } },
+    select: { id: true, obdNumber: true, workflowStage: true, isRemoved: true, customer: { select: { customerCode: true, saturnCustomerCode: true } } },
   });
   // A cancelled ORB order unlinks its SOs (S5-3); a link that survived one is not acted on.
   if (!orb || orb.isRemoved || orb.workflowStage === CANCELLED) return result;
@@ -199,7 +200,8 @@ export async function reconcileSo(
       // S6-1 — the authoritative dealer check: SAP bill-to vs the challan's bill-to.
       if (!opts.ignoreDealer && orbBillTo !== null) {
         const billTo = await sapBillToOf(o.obdNumber);
-        if (billTo !== null && billTo !== orbBillTo) {
+        // JSW code switch (2026-12-06): a bill-to under the dealer's NEW or OLD (Saturn) code is the same dealer.
+        if (billTo !== null && orb.customer && !sameDealer(billTo, orb.customer)) {
           if (o.dispatchStatus !== "hold") {
             const held = await prisma.orders.updateMany({
               where: { id: o.id, workflowStage: o.workflowStage, dispatchStatus: o.dispatchStatus, tripDropId: null },

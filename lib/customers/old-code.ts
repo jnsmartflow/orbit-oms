@@ -125,3 +125,22 @@ export function remapShipToText<T extends CodeEntry>(text: string | null | undef
   const hit = remapTarget(m[2].trim(), index);
   return hit ? `${hit.name} (${hit.code})` : null;
 }
+
+// ── Same dealer under either code (challan checks) ─────────────────────────
+
+/**
+ * Is `code` this dealer — its NEW code or its OLD (Saturn) code? For the
+ * challan dealer checks (JSW switch, 2026-12-06): bills / OBDs / mail orders
+ * from before the switch carry the old code text, the customer row the new
+ * one, and both mean the same dealer. Trimmed; a null / empty code is false.
+ */
+export function sameDealer(
+  code: string | null | undefined,
+  customer: { customerCode: string; saturnCustomerCode?: string | null },
+): boolean {
+  const c = (code ?? "").trim();
+  if (c === "") return false;
+  if (c === customer.customerCode) return true;
+  const old = (customer.saturnCustomerCode ?? "").trim();
+  return old !== "" && c === old;
+}
