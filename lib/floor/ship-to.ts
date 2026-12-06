@@ -419,6 +419,8 @@ export async function searchShipTo(rawQ: string | null, take = 8): Promise<ShipT
       OR: [
         { customerName: { contains: q, mode: "insensitive" } },
         { customerCode: { contains: q, mode: "insensitive" } },
+        // JSW code switch (2026-12-06): the dealer's OLD (Saturn) code finds it too. The hit still carries the NEW code.
+        { saturnCustomerCode: { contains: q, mode: "insensitive" } },
       ],
       isActive: true,
     },

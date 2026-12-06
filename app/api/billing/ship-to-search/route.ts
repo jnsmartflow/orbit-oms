@@ -49,6 +49,8 @@ export async function GET(req: Request): Promise<NextResponse> {
       OR: [
         { customerName: { contains: q, mode: "insensitive" } },
         { customerCode: { contains: q, mode: "insensitive" } },
+        // JSW code switch (2026-12-06): the dealer's OLD (Saturn) code finds it too. The hit still carries the NEW code.
+        { saturnCustomerCode: { contains: q, mode: "insensitive" } },
       ],
       // Active only (2026-10-05) — the same rule as Floor's searchShipTo, so a
       // deactivated customer or Orbit hub cannot be picked as a ship-to.

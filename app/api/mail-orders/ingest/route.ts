@@ -11,6 +11,7 @@ import {
   type SkuEntry,
 } from "@/lib/mail-orders/enrich";
 import { extractCustomerFromSubject, matchCustomer, parseSubject } from "@/lib/mail-orders/customer-match";
+import { loadInactiveCodesSafe } from "@/lib/customers/saturn-codes";
 import { buildTableCContext } from "@/lib/mail-orders/table-c-context";
 import { isSignatureJunk } from "@/lib/mail-orders/note-junk";
 
@@ -233,9 +234,14 @@ export async function POST(req: NextRequest) {
             (r) => r.customerCode !== best.customerCode && r.hitCount >= 2
           );
 
-          const codeExists = await prisma.mo_customer_keywords.findFirst({
-            where: { customerCode: best.customerCode },
-          });
+          // Guard 4 — on the keyword list AND not an inactive master row
+          // (2026-12-06 safety net: an inactive code counts as "not on list").
+          const inactive = await loadInactiveCodesSafe("Customer Match");
+          const codeExists = inactive.has(best.customerCode)
+            ? null
+            : await prisma.mo_customer_keywords.findFirst({
+                where: { customerCode: best.customerCode },
+              });
 
           // AUTO-MATCH if all guards pass
           if (
@@ -261,7 +267,7 @@ export async function POST(req: NextRequest) {
             codeExists
           ) {
             const candidates = learnedRows
-              .filter((r) => r.hitCount >= 1)
+              .filter((r) => r.hitCount >= 1 && !inactive.has(r.customerCode))
               .slice(0, 5)
               .map((r) => ({
                 code: r.customerCode,

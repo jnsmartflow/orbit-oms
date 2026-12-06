@@ -124,6 +124,7 @@ export async function GET(req: Request): Promise<NextResponse> {
            AND (
              ul."siteNameRaw"   ILIKE ${like}
              OR dpm."customerCode" ILIKE ${like}
+             OR dpm."saturnCustomerCode" ILIKE ${like}
              OR dpm."customerName" ILIKE ${like}
            )
       )

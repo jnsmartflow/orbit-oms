@@ -21,7 +21,7 @@ const getCachedCatalogue = unstable_cache(
   () => buildSoCatalogue(),
   // v2 (2026-12-06): customers gained saturnCode — a new key so no cached v1
   // payload (without it) is served for up to 10 min after the deploy.
-  ["so-lab-catalogue-v2"],
+  ["so-lab-catalogue-v3"],
   { revalidate: 600, tags: ["so-lab-catalogue"] },
 );
 

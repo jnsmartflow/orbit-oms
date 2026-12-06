@@ -26,6 +26,16 @@ export async function GET(req: Request) {
     ? (packCodeParam as PackCode)
     : undefined;
 
+  // JSW code switch (2026-12-06): shades are stored under the NEW code; a
+  // search by a dealer's OLD (Saturn) code finds them through the master.
+  const oldCodeHits = search
+    ? await prisma.delivery_point_master.findMany({
+        where:  { saturnCustomerCode: { contains: search, mode: "insensitive" } },
+        select: { customerCode: true },
+        take:   50,
+      })
+    : [];
+
   const where = {
     ...(tinterType && { tinterType }),
     ...(packCode   && { packCode }),
@@ -33,6 +43,9 @@ export async function GET(req: Request) {
       OR: [
         { shipToCustomerId: { contains: search, mode: "insensitive" as const } },
         { shadeName:        { contains: search, mode: "insensitive" as const } },
+        ...(oldCodeHits.length > 0
+          ? [{ shipToCustomerId: { in: oldCodeHits.map((h) => h.customerCode) } }]
+          : []),
       ],
     }),
   };

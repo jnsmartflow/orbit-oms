@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { packToMl, formatPack } from "@/lib/place-order/pack";
-import { loadSaturnByCodeSafe } from "@/lib/customers/saturn-codes";
+import { loadInactiveCodesSafe, loadSaturnByCodeSafe } from "@/lib/customers/saturn-codes";
 
 // Public, unauthenticated endpoint serving customer + product data to the
 // Sales Officer order form at /order. Whitelisted in middleware via the
@@ -40,6 +40,7 @@ export async function GET(): Promise<NextResponse> {
     // try/catch — a failure sends saturnCode null, never an empty catalogue.
     // ⚠ This route is PUBLIC (ROADMAP P0), so the old codes are public too.
     const saturnByCode = await loadSaturnByCodeSafe("/api/order/data");
+    const inactiveCodes = await loadInactiveCodesSafe("/api/order/data");
 
     const indexRows = await prisma.mo_order_form_index_v2.findMany({
       where:   { isActive: true },
@@ -71,6 +72,9 @@ export async function GET(): Promise<NextResponse> {
     const byCode = new Map<string, { name: string; code: string; area: string | null; saturnCode: string | null }>();
     for (const r of custRows) {
       if (!r.customerCode) continue;
+      // Inactive safety net (2026-12-06): a code whose master row is INACTIVE
+      // is never listed. A code with no master row is listed as before.
+      if (inactiveCodes.has(r.customerCode)) continue;
       const existing = byCode.get(r.customerCode);
       if (!existing) {
         byCode.set(r.customerCode, {

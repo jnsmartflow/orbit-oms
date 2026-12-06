@@ -191,6 +191,12 @@ is fixed.** Source report: `docs/prompts/drafts/code-discovery-2026-09-18-canon-
       (verification question below). `CLAUDE_UI.md` "Review View — layout" → Print;
       `CLAUDE_BILLING.md §11`.
 
+### Admin — master data
+
+- [ ] admin customers list uses prisma.$transaction (route.ts:135) — convert to sequential awaits per
+      CORE §3. (`app/api/admin/customers/route.ts` GET; found 2026-12-06 during the JSW code-switch
+      staff-screens pass, left as is on purpose; after that pass's OR/AND fix it sits at line 153.)
+
 ### Clean-up — stale code comments (one pass, code only)
 
 Comments that state something false about the code. None changes behaviour; each has been believed by

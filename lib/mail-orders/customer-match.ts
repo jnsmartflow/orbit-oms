@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { loadInactiveCodesSafe, resolveSaturnCode } from "@/lib/customers/saturn-codes";
 
 // ── Subject signal patterns ────────────────────────────────────────────────
 
@@ -298,6 +299,11 @@ export async function matchCustomer(
     const trimmed = extractedName.trim();
     if (!trimmed) return UNMATCHED;
 
+    // Inactive safety net (2026-12-06): a keyword-list code whose master row
+    // is INACTIVE is never matched — not by code (0a), not by name. Loaded
+    // once per call; a failure loads an empty set (behaves as before).
+    const inactive = await loadInactiveCodesSafe("Customer Match");
+
     // ── Step 0: Check if extractedName starts with a customer code ──────
     const codeMatch = trimmed.match(/^(\d{4,})\s*(.*)?$/);
     if (codeMatch) {
@@ -308,7 +314,7 @@ export async function matchCustomer(
         where: { customerCode: codePrefix },
       });
 
-      if (codeRows.length > 0) {
+      if (codeRows.length > 0 && !inactive.has(codeRows[0].customerCode)) {
         // All rows share the same customerCode — exact match
         return {
           customerCode: codeRows[0].customerCode,
@@ -326,13 +332,13 @@ export async function matchCustomer(
 
       // Code not found — fall through with namePart if available
       if (namePart) {
-        return matchByKeywords(namePart);
+        return matchByKeywords(namePart, inactive);
       }
       // Bare code with no name — will likely be unmatched
     }
 
     // ── Step 1+: Keyword/name matching ─────────────────────────────────
-    return matchByKeywords(trimmed);
+    return matchByKeywords(trimmed, inactive);
   } catch (error) {
     console.error("[Customer Match] Error:", error);
     return UNMATCHED;
@@ -383,11 +389,10 @@ async function matchCodeViaMasterInner(code: string): Promise<CustomerMatchResul
     return exactResult(byNew.customerCode, byNew.customerName);
   }
 
-  // 0c — the code is an OLD (Saturn) code. Partial unique index → one row max.
-  const byOld = await prisma.delivery_point_master.findFirst({
-    where: { saturnCustomerCode: code, isActive: true },
-    select: { customerCode: true, customerName: true },
-  });
+  // 0c — the code is an OLD (Saturn) code → the active dealer it belongs to
+  // now (via customer_dedupe_map when its own row was deactivated as a
+  // duplicate). Shared with every old-code lookup: resolveSaturnCode.
+  const byOld = await resolveSaturnCode(code);
   if (!byOld) return null;
 
   const kw = await prisma.mo_customer_keywords.findFirst({
@@ -452,8 +457,10 @@ function fuzzyAreaMatch(token: string, area: string): boolean {
   return levenshtein(token, area) <= 1;
 }
 
-async function matchByKeywords(name: string): Promise<CustomerMatchResult> {
-  const rows = await prisma.mo_customer_keywords.findMany();
+async function matchByKeywords(name: string, inactive: Set<string>): Promise<CustomerMatchResult> {
+  // Inactive codes leave BEFORE scoring, so they also drop out of the token
+  // rarity table (2026-12-06 safety net).
+  const rows = (await prisma.mo_customer_keywords.findMany()).filter((r) => !inactive.has(r.customerCode));
   const nameUpper = name.trim().toUpperCase();
 
   if (!nameUpper) return UNMATCHED;

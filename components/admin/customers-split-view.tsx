@@ -23,6 +23,7 @@ import { SalesOfficersList } from "@/components/admin/sales-officers-list";
 import { AutoContactDeleteDialog } from "@/components/admin/auto-contact-delete-dialog";
 import { resolveLinkedSO } from "@/lib/customers/resolve-linked-so";
 import { isOrbCode, ORB_TYPED_REFUSAL } from "@/lib/customers/orbit-code";
+import { CustomerCodeLine } from "@/components/shared/customer-code-line";
 
 // ── Local types ────────────────────────────────────────────────────────────────
 export interface AreaWithType { id: number; name: string; deliveryType: { id: number; name: string } | null; primaryRoute: { id: number; name: string } | null }
@@ -989,9 +990,13 @@ export function CustomersSplitView({
                   {isNew ? "New customer" : (editingFull?.customerName ?? "")}
                 </span>
                 {!isNew && editingFull && (
-                  <span className="font-mono text-[11px] text-[#9ca3af] bg-gray-50 border border-[#e5e7eb] px-1.5 py-0.5 rounded flex-shrink-0">
-                    {editingFull.customerCode}
-                  </span>
+                  // JSW code switch (2026-12-06): "OLD → NEW" via the one shared renderer.
+                  <CustomerCodeLine
+                    code={editingFull.customerCode}
+                    saturnCode={editingFull.saturnCustomerCode}
+                    className="font-mono text-[11px] text-[#9ca3af] bg-gray-50 border border-[#e5e7eb] px-1.5 py-0.5 rounded flex-shrink-0 w-auto"
+                    oldClassName="text-gray-400"
+                  />
                 )}
                 {editingOrbit && (
                   <span className="text-[10.5px] text-gray-500 bg-gray-50 border border-[#e5e7eb] px-1.5 py-0.5 rounded flex-shrink-0">
@@ -1104,6 +1109,23 @@ export function CustomersSplitView({
                       {fieldErrors.customerName && <p className="text-[11px] text-red-600 mt-0.5">{fieldErrors.customerName}</p>}
                     </div>
                   </div>
+                  {/* Saturn code — the OLD code from before the JSW switch (2026-12-06).
+                      READ-ONLY and NOT part of the form state, so no save can write it. */}
+                  {!isNew && editingFull && (
+                    <div className="grid grid-cols-2 gap-3 mb-3">
+                      <div>
+                        <FieldLabel>Saturn code</FieldLabel>
+                        <input
+                          type="text"
+                          readOnly
+                          tabIndex={-1}
+                          className={`${inputCls} font-mono bg-gray-50 text-gray-500 cursor-default`}
+                          value={editingFull.saturnCustomerCode?.trim() || "—"}
+                        />
+                        <p className="text-[11px] text-[#9ca3af] mt-0.5">Old code · reference only</p>
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <FieldLabel>Address</FieldLabel>
                     <textarea rows={3} className={`${inputCls} resize-y leading-relaxed`} value={form.address} onChange={(e) => setField("address", e.target.value)} placeholder={"Shop No. 12, Varacha Main Road\nNear Hirabaug Circle\nSurat - 395006"} />

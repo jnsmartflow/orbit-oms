@@ -254,7 +254,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     let backfilled = 0;
     if (fetched?.customerCode) {
       const backfill = await prisma.orders.updateMany({
-        where: { shipToCustomerId: fetched.customerCode, customerId: null },
+        // JSW code switch (2026-12-06): an orphan imported under the customer's
+        // OLD (Saturn) code is the same customer — re-parent it too.
+        where: {
+          shipToCustomerId: fetched.saturnCustomerCode
+            ? { in: [fetched.customerCode, fetched.saturnCustomerCode] }
+            : fetched.customerCode,
+          customerId: null,
+        },
         data:  { customerMissing: false, customerId: fetched.id },
       });
       backfilled = backfill.count;

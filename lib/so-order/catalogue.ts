@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { RawPack } from "@/lib/place-order/pack-buckets";
 import { packToMl, formatPack } from "@/lib/place-order/pack";
-import { loadSaturnByCode } from "@/lib/customers/saturn-codes";
+import { loadInactiveCodes, loadSaturnByCode } from "@/lib/customers/saturn-codes";
 
 // The /so-lab catalogue payload (C.2a, 2026-10-01) — { customers, products },
 // the SAME shape /api/order/data returns, so the forked board reads it unchanged.
@@ -45,6 +45,7 @@ export async function buildSoCatalogue(): Promise<SoCatalogue> {
     // "safe" variant — this builder throws on any error by design (503, and
     // unstable_cache never stores a throw).
     const saturnByCode = await loadSaturnByCode();
+    const inactiveCodes = await loadInactiveCodes();
 
     const indexRows = await prisma.mo_order_form_index_v2.findMany({
       where:   { isActive: true },
@@ -76,6 +77,9 @@ export async function buildSoCatalogue(): Promise<SoCatalogue> {
     const byCode = new Map<string, { name: string; code: string; area: string | null; saturnCode: string | null }>();
     for (const r of custRows) {
       if (!r.customerCode) continue;
+      // Inactive safety net (2026-12-06): a code whose master row is INACTIVE
+      // is never listed. A code with no master row is listed as before.
+      if (inactiveCodes.has(r.customerCode)) continue;
       const existing = byCode.get(r.customerCode);
       if (!existing) {
         byCode.set(r.customerCode, {

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { logAdminAction } from "@/lib/audit/log";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { checkAnyPermission } from "@/lib/permissions";
 import { SoSyncValidationError } from "@/lib/customers/so-sync";
 import { createCustomer } from "@/lib/customers/create-customer";
@@ -118,20 +119,32 @@ export async function GET(req: Request) {
   const premisesTypeParam  = searchParams.get("premisesTypeId");
   const premisesTypeId     = premisesTypeParam ? parseInt(premisesTypeParam, 10) : undefined;
 
-  const where = {
-    ...(search && {
+  // The search and the delivery-type filter are each an OR group. They used to
+  // share ONE "OR" key, so with both set the delivery-type group silently
+  // replaced the search (2026-12-06 fix) — now both go under AND.
+  const andGroups: Prisma.delivery_point_masterWhereInput[] = [];
+  if (search) {
+    andGroups.push({
       OR: [
-        { customerCode: { contains: search, mode: "insensitive" as const } },
-        { customerName: { contains: search, mode: "insensitive" as const } },
+        { customerCode: { contains: search, mode: "insensitive" } },
+        { customerName: { contains: search, mode: "insensitive" } },
+        // JSW code switch (2026-12-06): the OLD (Saturn) code finds the customer too.
+        { saturnCustomerCode: { contains: search, mode: "insensitive" } },
       ],
-    }),
-    ...(areaId && !isNaN(areaId) && { areaId }),
-    ...(dispatchDeliveryTypeId && !isNaN(dispatchDeliveryTypeId) && {
+    });
+  }
+  if (dispatchDeliveryTypeId && !isNaN(dispatchDeliveryTypeId)) {
+    andGroups.push({
       OR: [
         { dispatchDeliveryTypeId },
         { dispatchDeliveryTypeId: null, area: { deliveryTypeId: dispatchDeliveryTypeId } },
       ],
-    }),
+    });
+  }
+
+  const where: Prisma.delivery_point_masterWhereInput = {
+    ...(andGroups.length > 0 && { AND: andGroups }),
+    ...(areaId && !isNaN(areaId) && { areaId }),
     ...(isKeyCustomer !== undefined && { isKeyCustomer }),
     ...(isActive      !== undefined && { isActive }),
     ...(premisesTypeId && !isNaN(premisesTypeId) && { premisesTypeId }),

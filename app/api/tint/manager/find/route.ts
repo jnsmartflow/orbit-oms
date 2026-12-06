@@ -77,6 +77,8 @@ export async function GET(req: Request): Promise<NextResponse> {
       { shipToCustomerName: { contains: t, mode: "insensitive" } },
       { customer:               { customerName: { contains: t, mode: "insensitive" } } },
       { customer:               { customerCode: { contains: t } } },
+      // JSW code switch (2026-12-06): the dealer's OLD (Saturn) code finds it too. (Old bills already match by their old ship-to / bill-to text.)
+      { customer:               { saturnCustomerCode: { contains: t } } },
       { shipToOverrideCustomer: { customerName: { contains: t, mode: "insensitive" } } },
     ]),
     ...invoiceTerms.map((t): Prisma.ordersWhereInput => ({ invoiceNo: { contains: t, mode: "insensitive" } })),
@@ -96,7 +98,7 @@ export async function GET(req: Request): Promise<NextResponse> {
       id: true, obdNumber: true, invoiceNo: true, soNumber: true, smu: true,
       workflowStage: true, updatedAt: true,
       shipToCustomerId: true, shipToCustomerName: true,
-      customer:               { select: { customerName: true, customerCode: true, area: { select: { primaryRoute: { select: { name: true } } } } } },
+      customer:               { select: { customerName: true, customerCode: true, saturnCustomerCode: true, area: { select: { primaryRoute: { select: { name: true } } } } } },
       shipToOverrideCustomer: { select: { customerName: true } },
     },
     orderBy: { updatedAt: "desc" },
@@ -126,7 +128,7 @@ export async function GET(req: Request): Promise<NextResponse> {
       shipTo,
       route:     c.customer?.area?.primaryRoute?.name ?? null,
       names:     [bt.name, own],
-      codes:     [c.shipToCustomerId, c.customer?.customerCode ?? null, bt.code],
+      codes:     [c.shipToCustomerId, c.customer?.customerCode ?? null, bt.code, c.customer?.saturnCustomerCode ?? null],
     });
     if (!matchesViews(views, parsed)) continue;
     rows.push({

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { loadInactiveCodesSafe, resolveSaturnCode } from "@/lib/customers/saturn-codes";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,10 @@ export async function GET(req: Request): Promise<NextResponse> {
     take: 50,
   });
 
+  // Inactive safety net (2026-12-06): a keyword row whose master row is
+  // INACTIVE is never offered. The master steps below are active-only already.
+  const inactive = await loadInactiveCodesSafe("Customer Search");
+
   // Deduplicate by customerCode — keep first per code, max 20
   const seen = new Set<string>();
   const customers: {
@@ -42,7 +47,7 @@ export async function GET(req: Request): Promise<NextResponse> {
   }[] = [];
 
   for (const row of rows) {
-    if (seen.has(row.customerCode)) continue;
+    if (seen.has(row.customerCode) || inactive.has(row.customerCode)) continue;
     seen.add(row.customerCode);
     customers.push({
       customerCode: row.customerCode,
@@ -72,6 +77,10 @@ export async function GET(req: Request): Promise<NextResponse> {
         where: { saturnCustomerCode: { startsWith: q }, isActive: true },
         select, orderBy: { saturnCustomerCode: "asc" }, take: 20,
       });
+      // A full OLD code of a deactivated duplicate shop → the row it was folded
+      // into (customer_dedupe_map), e.g. 768119 → 81042472 Delight Paints.
+      const folded = /^\d{6,7}$/.test(q) && byOld.length === 0 ? await resolveSaturnCode(q) : null;
+      if (folded) byOld.push({ customerCode: folded.customerCode, customerName: folded.customerName, area: { name: "" } });
       // 6–8 digit codes only — the same guard as matchCustomer: the master also
       // holds "0" (DUMMY) and a 10-digit phone number used as a code.
       const extra = [...byNew, ...byOld].filter((m) => /^\d{6,8}$/.test(m.customerCode) && !seen.has(m.customerCode));
@@ -92,7 +101,7 @@ export async function GET(req: Request): Promise<NextResponse> {
         customers.push({
           customerCode: m.customerCode,
           customerName: k?.customerName ?? m.customerName,
-          area: k ? k.area : (m.area?.name ?? null),
+          area: k ? k.area : (m.area?.name || null),
           deliveryType: k?.deliveryType ?? null,
           route: k?.route ?? null,
         });

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { setShipToOverride } from "@/lib/floor/ship-to";
 import { checkTintAction, tintManagerBillRefusal } from "@/lib/tint/manager-bill";
 import { effectiveCustomerId } from "@/lib/trips/drop-key";
+import { resolveSaturnCode } from "@/lib/customers/saturn-codes";
 
 export const dynamic = "force-dynamic";
 
@@ -94,9 +95,13 @@ export async function POST(req: Request): Promise<NextResponse> {
         select: { billToCustomerId: true },
       });
       const code = summary?.billToCustomerId?.trim() ?? "";
+      // By code first, exactly as before (no isActive check here — unchanged).
+      // JSW code switch (2026-12-06): a bill imported before the switch carries
+      // the OLD code → the ACTIVE dealer it belongs to now (resolveSaturnCode).
       const dealer = code === ""
         ? null
-        : await prisma.delivery_point_master.findUnique({ where: { customerCode: code }, select: { id: true } });
+        : (await prisma.delivery_point_master.findUnique({ where: { customerCode: code }, select: { id: true } }))
+          ?? (await resolveSaturnCode(code));
       if (dealer === null) {
         failed.push({ orderId, error: "Dealer not in customer master" });
         continue;

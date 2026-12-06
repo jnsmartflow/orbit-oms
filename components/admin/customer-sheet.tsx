@@ -87,6 +87,8 @@ export interface ContactDraft {
 export interface CustomerFull {
   id:                    number;
   customerCode:          string;
+  /** OLD (Saturn) code — JSW switch 2026-12-06. Display only; never in a save payload. */
+  saturnCustomerCode?:   string | null;
   customerName:          string;
   address:               string | null;
   areaId:                number;

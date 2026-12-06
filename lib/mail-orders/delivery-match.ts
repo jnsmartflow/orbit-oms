@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { sameDealer } from "@/lib/customers/old-code";
 
 const STRIP_PREFIXES = [
   /^delivery\s+to\s+/i,
@@ -58,7 +59,7 @@ export async function matchDeliveryCustomer(
       customerName: { contains: cleaned, mode: "insensitive" },
       isActive: true,
     },
-    select: { id: true, customerCode: true, customerName: true },
+    select: { id: true, customerCode: true, customerName: true, saturnCustomerCode: true },
     take: 5,
   });
 
@@ -77,8 +78,9 @@ export async function matchDeliveryCustomer(
     };
   }
 
-  // Same customer → not an override
-  if (match.customerCode === mainCustomerCode) return null;
+  // Same customer → not an override. Under its NEW or OLD (Saturn) code —
+  // never mis-flag an old-code mail order as a ship-to override (2026-12-06).
+  if (sameDealer(mainCustomerCode, match)) return null;
 
   return {
     customerCode: match.customerCode,
