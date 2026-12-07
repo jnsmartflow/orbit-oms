@@ -194,11 +194,8 @@ function BillRow({ bill, stopNo, stopName, area, first }: {
       <td style={{ ...tdStyle, ...stopRule, textAlign: "right", color: "#475569", fontVariantNumeric: "tabular-nums" }}>
         {bill.articleSource === "part" ? articleShareText(bill.articles) : fmt(bill.articles)}
       </td>
-      <td style={{ ...tdStyle, ...stopRule, textAlign: "right", color: qtyColour, fontVariantNumeric: "tabular-nums" }}>
-        {fmt(bill.litres)}
-      </td>
       <td style={{ ...tdStyle, ...stopRule, paddingRight: 24, textAlign: "right", color: qtyColour, fontVariantNumeric: "tabular-nums" }}>
-        {fmt(bill.kg)}
+        {fmt(bill.litres)}
       </td>
     </tr>
   );
@@ -284,10 +281,9 @@ export function OrbitTripSheetDocument({ sheet, printAreaId, compact = false }: 
           <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
             <colgroup>
               <col style={{ width: "7%" }} />
-              <col style={{ width: "30%" }} />
-              <col style={{ width: "14%" }} />
-              <col style={{ width: "18%" }} />
-              <col style={{ width: "9%" }} />
+              <col style={{ width: "34%" }} />
+              <col style={{ width: "17%" }} />
+              <col style={{ width: "20%" }} />
               <col style={{ width: "10%" }} />
               <col style={{ width: "12%" }} />
             </colgroup>
@@ -298,8 +294,7 @@ export function OrbitTripSheetDocument({ sheet, printAreaId, compact = false }: 
                 <th style={thStyle}>Area</th>
                 <th style={thStyle}>Invoice No</th>
                 <th style={thRight}>Articles</th>
-                <th style={thRight}>LT</th>
-                <th style={{ ...thRight, paddingRight: 24 }}>KG</th>
+                <th style={{ ...thRight, paddingRight: 24 }}>LT</th>
               </tr>
             </thead>
             <tbody>
@@ -310,7 +305,7 @@ export function OrbitTripSheetDocument({ sheet, printAreaId, compact = false }: 
               )}
               {Array.from({ length: compact ? 0 : Math.max(0, MIN_ROWS - rowCount) }).map((_, i) => (
                 <tr key={`blank-${i}`}>
-                  {Array.from({ length: 7 }).map((__, c) => (
+                  {Array.from({ length: 6 }).map((__, c) => (
                     <td key={c} style={{ height: 30, borderBottom: `1px solid ${BLANK_BORDER}` }} />
                   ))}
                 </tr>
@@ -326,11 +321,7 @@ export function OrbitTripSheetDocument({ sheet, printAreaId, compact = false }: 
                   {totals.bills === 1 ? "bill" : "bills"}
                 </td>
                 <td style={{ ...tfStyle, color: "#475569" }}>{Number.isInteger(totals.articles) ? fmt(totals.articles) : articleShareText(totals.articles)}</td>
-                <td style={tfStyle}>{fmt(totals.litres)}</td>
-                <td style={{ ...tfStyle, paddingRight: 24 }}>
-                  {fmt(totals.kg)}
-                  {totals.kgUnknownCount > 0 ? "+" : ""}
-                </td>
+                <td style={{ ...tfStyle, paddingRight: 24 }}>{fmt(totals.litres)}</td>
               </tr>
             </tfoot>
           </table>
