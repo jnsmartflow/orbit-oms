@@ -210,12 +210,30 @@ export interface LinePatchPlan {
 /**
  * SAP "Division" code → human-readable SMU label & code stored on the order.
  * Unknown divisions yield { smu: null, smuCode: null }.
+ *
+ * TWO CODES PER NAME, ON PURPOSE. The numeric rows (70/74/76/77) are what
+ * bills carried before 2026-12-08; the letter rows (RE/PJ/DT/OF) are what
+ * Breakwalls sends from 2026-12-08. Both resolve to the same SMU name, so
+ * everything downstream (which reads `orders.smu`) treats them alike. Each
+ * letter row keeps its own letter as `smuCode` — stored as sent.
+ *
+ * "IC" (Inter Company Sales) is deliberately NOT mapped: its link to the old
+ * "10"/"Deco" division is unknown. An IC bill keeps the name Breakwalls sends
+ * (smuNameFromCode) and gets no challan, no tint, no dispatch-slot rule.
+ *
+ * History: until 2026-12-09 only numeric codes were mapped; Breakwalls switched
+ * to RE/PJ/DT/OF on 2026-12-08. Do not remove the numeric rows — old bills still
+ * carry them.
  */
 export const DIVISION_TO_SMU: Record<string, { smu: string; smuCode: string }> = {
   "70": { smu: "Deco Retail",         smuCode: "70" },
   "74": { smu: "Decorative Projects", smuCode: "74" },
   "76": { smu: "Distributor",         smuCode: "76" },
   "77": { smu: "Retail Offtake",      smuCode: "77" },
+  "RE": { smu: "Deco Retail",         smuCode: "RE" },
+  "PJ": { smu: "Decorative Projects", smuCode: "PJ" },
+  "DT": { smu: "Distributor",         smuCode: "DT" },
+  "OF": { smu: "Retail Offtake",      smuCode: "OF" },
 };
 
 /**
@@ -225,6 +243,18 @@ export const DIVISION_TO_SMU: Record<string, { smu: string; smuCode: string }> =
  * ⚠ KEEP THIS DIRECTLY BESIDE DIVISION_TO_SMU. The two must never be edited
  * independently — a division added above without its entry here silently
  * yields `null` for every consumer of the reverse direction.
+ *
+ * ⚠ THIS MAP STAYS NUMERIC ON PURPOSE. Since 2026-12-08 the forward map has
+ * two codes per name (numeric for old bills, RE/PJ/DT/OF for new ones); this
+ * reverse map keeps ONE numeric code per name. The picking SMU badge, Floor
+ * division bands, CI's division and PROJECT_SMU_CODES all compare against
+ * "70"/"74"/"76"/"77", so a PJ bill must still read back as "74" here. Do not
+ * add the letter codes. (The 2026-08-19 bijection note below describes the
+ * data before the letter codes existed.)
+ *
+ * History: until 2026-12-09 only numeric codes were mapped; Breakwalls switched
+ * to RE/PJ/DT/OF on 2026-12-08. Do not remove the numeric rows — old bills still
+ * carry them.
  *
  * WHY A REVERSE MAP RATHER THAN A COLUMN. `orders` carries the SMU *name*
  * (`orders.smu`) and nothing else — there is no `smuCode` column on it, and
