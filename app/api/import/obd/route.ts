@@ -3530,6 +3530,52 @@ async function handleAutoImport(req: Request): Promise<NextResponse> {
   return processAutoImportRows(headerRows, lineRows, combinedEntry.name);
 }
 
+// ── dropExactDuplicateLines — the Breakwalls double-send guard ───────────────
+//
+// Since 2026-12-09 (the SAP code switch) Breakwalls sometimes sends every line
+// of a bill TWICE: identical line_id, SKU, qty, volume and blank batch, while
+// the header volume matches ONE set. First seen on 0513222243, 0513222244,
+// 0513222721, 0513222801, 0513222811; zero such bills 1 Nov – 8 Dec.
+//
+// A line is dropped only when an EARLIER line of the SAME OBD has the same
+// line_id + SKU + unit qty + volume + batch (each trimmed). The first copy is
+// kept; anything differing in any of those fields is kept as before. Picked
+// sub-rows (line_id >= 900001) are never touched. Order is preserved.
+// Auto paths only — manual SAP / template and the patch path (makeKey) are
+// untouched.
+const PICKED_SUBROW_MIN_LINE_ID = 900001;
+
+function dropExactDuplicateLines(lineRows: RawLineRow[]): RawLineRow[] {
+  const seen    = new Set<string>();
+  const dropped = new Map<string, number>();
+  const kept: RawLineRow[] = [];
+
+  for (const lr of lineRows) {
+    const obd    = toStr(lr["obd_number"]);
+    const lineId = toStr(lr["line_id"]);
+    const lineIdNum = Number(lineId);
+    if (!obd || (Number.isFinite(lineIdNum) && lineIdNum >= PICKED_SUBROW_MIN_LINE_ID)) {
+      kept.push(lr);
+      continue;
+    }
+    const key = [
+      obd, lineId, toStr(lr["sku_codes"]), toStr(lr["unit_qty"]),
+      toStr(lr["volume_line"]), toStr(lr["batch_code"]),
+    ].join("|");
+    if (seen.has(key)) {
+      dropped.set(obd, (dropped.get(obd) ?? 0) + 1);
+      continue;
+    }
+    seen.add(key);
+    kept.push(lr);
+  }
+
+  for (const [obd, n] of Array.from(dropped.entries())) {
+    console.warn(`[auto-import] dropped ${n} exact-duplicate line(s) for OBD ${obd}`);
+  }
+  return kept;
+}
+
 // ── processAutoImportRows — shared create core ────────────────────────────────
 //
 // Called by handleAutoImport (?action=auto, multipart XLSX) and will be called by
@@ -3550,6 +3596,12 @@ async function processAutoImportRows(
    */
   skipEmptyPayloadObds = false,
 ): Promise<NextResponse> {
+  // ── STEP A0 — Drop exact-duplicate lines (2026-12-09) ─────────────────────
+  // Before anything is read, computed or written: every later step (SKU check,
+  // pack catalog, per-OBD grouping, tinting, article, qty guard, the line
+  // insert, order/query-summary totals, the shadow run) sees the cleaned set.
+  lineRows = dropExactDuplicateLines(lineRows);
+
   // ── STEP B — Validate headers (2 bulk queries) ────────────────────────────
   const allObdNumbers    = headerRows.map((r) => toStr(r["OBD Number"])).filter(Boolean);
   const allCustomerCodes = headerRows.map((r) => toStr(r["ShipToCustomerId"])).filter(Boolean);
