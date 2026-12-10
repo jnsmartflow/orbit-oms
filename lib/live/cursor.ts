@@ -73,7 +73,10 @@ export function horizonCursor(horizonTxId: string): Cursor {
 // and "so_tag" (so_tags) added 2026-09-30 for Billing (Schema v27.47,
 // sql/2026-09-30-live-changes-billing.sql). A caller that names its topics (Floor asks
 // "order,trip,config") never sees them; only the no-topics default widens.
-export const LIVE_TOPICS = ["order", "trip", "config", "mail_order", "so_tag"] as const;
+// "pod" (bill_acks / bill_ack_events / trip_ack_items, entityId = the ack id) added
+// 2026-12-10 for POD Tracker (Schema v27.84). Every live caller names its topics
+// (grep of useLiveFeed, 2026-12-10), so none of them sees it.
+export const LIVE_TOPICS = ["order", "trip", "config", "mail_order", "so_tag", "pod"] as const;
 export type LiveTopic = (typeof LIVE_TOPICS)[number];
 
 /**
@@ -236,6 +239,10 @@ export const LIVE_FEED_PICKING_KEY = "live.feed.picking";
 
 /** Tint's own switch (2026-09-30, tint step 3) — the same AND-with-the-global rule. Absent row = OFF. */
 export const LIVE_FEED_TINT_KEY = "live.feed.tint";
+
+/** POD Tracker's own switch (2026-12-10) — OFF; the phone polls every 30 s until a later step
+ *  turns it on. Not yet a LIVE_SCREENS value: nothing asks ?screen=pod. Absent row = OFF. */
+export const LIVE_FEED_POD_KEY = "live.feed.pod";
 
 /** `?screen=` values GET /api/live/changes understands; anything else → 400. */
 export const LIVE_SCREENS = ["billing", "picking", "tint"] as const;

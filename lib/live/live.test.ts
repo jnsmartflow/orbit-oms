@@ -113,9 +113,9 @@ test("no rows → no groups", () => {
 
 // ── params ──────────────────────────────────────────────────────────────────
 test("topics: default all; unknown ignored; nothing known → null (400)", () => {
-  // The no-topics default widened with mail_order / so_tag (2026-09-30); nobody relies on it.
-  assert.deepEqual(parseTopics(null), ["order", "trip", "config", "mail_order", "so_tag"]);
-  assert.deepEqual(parseTopics(""), ["order", "trip", "config", "mail_order", "so_tag"]);
+  // The no-topics default widened with mail_order / so_tag (2026-09-30) and pod (2026-12-10); nobody relies on it.
+  assert.deepEqual(parseTopics(null), ["order", "trip", "config", "mail_order", "so_tag", "pod"]);
+  assert.deepEqual(parseTopics(""), ["order", "trip", "config", "mail_order", "so_tag", "pod"]);
   assert.deepEqual(parseTopics("trip, order ,order"), ["order", "trip"]);
   assert.deepEqual(parseTopics("ORDER,nonsense"), ["order"]);
   assert.equal(parseTopics("nonsense"), null);

@@ -147,6 +147,16 @@ export const TRIP_DISPATCHED = "dispatched";
 export const TRIP_SHIP_TO_CHANGED = "ship_to_changed";
 export const TRIP_STOPS_REFRESHED = "stops_refreshed";
 
+/**
+ * POD Tracker ack-only papers riding this trip (2026-12-09, Schema v27.84 —
+ * sql/2026-12-09-bill-ack-tracker.sql STEP 4; the live CHECK has both).
+ *   ack_items_added   — signed-copy papers put on the trip (trip_ack_items)
+ *   ack_items_removed — papers taken off it (trip cancelled, bill-to left, by hand)
+ * No writer yet — step 4 (auto-add on the bills route) brings them.
+ */
+export const TRIP_ACK_ITEMS_ADDED = "ack_items_added";
+export const TRIP_ACK_ITEMS_REMOVED = "ack_items_removed";
+
 /** Every value `chk_trip_activity_action` admits. The CHECK is the backstop. */
 export const TRIP_ACTIONS = [
   TRIP_CREATED,
@@ -169,6 +179,8 @@ export const TRIP_ACTIONS = [
   TRIP_BILLING_DONE,
   TRIP_SHIP_TO_CHANGED,
   TRIP_STOPS_REFRESHED,
+  TRIP_ACK_ITEMS_ADDED,
+  TRIP_ACK_ITEMS_REMOVED,
 ] as const;
 
 export type TripAction = (typeof TRIP_ACTIONS)[number];

@@ -136,6 +136,11 @@ export const PAGE_NAV_MAP: NavItemConfig[] = [
   // Re-derive against the grants before moving these lines.
   { pageKey: "stock_audit_count",  label: "Stock count",   href: "/stock-count" },
   { pageKey: "stock_audit_manage", label: "Stock audit",   href: "/stock-audit" },
+  // POD Tracker (2026-12-10) — the phone app. Far past index 2, so it can never
+  // become anyone's phone Home by position. ⚠ pod_desk is deliberately NOT here
+  // yet: its page (/pod/desk) lands in step 7, and a row before then would be a
+  // sidebar link to a 404 for anyone ticked.
+  { pageKey: "pod_tracker",        label: "POD Tracker",   href: "/pod" },
   { pageKey: "delivery_challans",  label: "Delivery Challans", href: "/tint/manager/challan" },
   { pageKey: "shade_master",       label: "Shade Master",      href: "/tint/manager/shades" },
   { pageKey: "sampling_library",   label: "Sampling Library",  href: "/tint/sampling-library" },
@@ -490,6 +495,15 @@ export type PageKey =
   // canExport = the XLS (the MRN/CI split: the report is a separate grant).
   // NO count entry on this key — lines are written only by their counter.
   | "stock_audit_manage"
+  // POD Tracker (2026-12-10, Schema v27.84) — signed copies (POD / ack) of
+  // delivered bills. pod_tracker = the PHONE app (/pod, app/api/pod/*):
+  // canView opens it, canEdit is EVERY press — Given to driver, Received / Not
+  // received, and edits after Done (each logged in bill_ack_events; no separate
+  // tick for Done edits, owner 2026-12-09). pod_desk = the DASHBOARD (/pod/desk,
+  // step 7 — no page yet): canView, canEdit bulk marks, canExport the history.
+  // Granted per person on /admin/access — no seed, no grant SQL.
+  | "pod_tracker"
+  | "pod_desk"
   | "delivery_challans"
   | "shade_master"
   | "sampling_library"
@@ -571,6 +585,8 @@ const ALL_PAGE_KEYS: PageKey[] = [
   "billing_telephonic", "billing_pick_delete", "mrn", "ci", "freight_trips", "trip_sheet",
   // Stock audit (2026-11-02) — the phone screen, then the desk.
   "stock_audit_count", "stock_audit_manage",
+  // POD Tracker (2026-12-10) — the phone app, then the desk.
+  "pod_tracker", "pod_desk",
   // The six Billing action ticks, kept together and next to their host screen
   // for the same reason `billing_picking` is — they are controls INSIDE
   // /mail-orders, not routes of their own.
@@ -681,6 +697,9 @@ const ACTION_PAGES: Record<Exclude<ActionKey, "canView">, readonly PageKey[]> = 
     // /admin/access can grant it. ⚠ stock_audit_count is deliberately NOT here:
     // its only meaning is canView (+ being an assigned counter).
     "stock_audit_manage",
+    // POD Tracker (2026-12-10) — every press under app/api/pod/* gates on
+    // pod_tracker canEdit. pod_desk is listed ahead of its page (step 7).
+    "pod_tracker", "pod_desk",
   ],
   // Two helper call sites — import/obd:3796 and sampling-library:253 — plus the
   // CSV import buttons on the four master-data screens, which read canImport
@@ -700,7 +719,8 @@ const ACTION_PAGES: Record<Exclude<ActionKey, "canView">, readonly PageKey[]> = 
   // reports_trip_detail (2026-10-01): api/reports/trip-detail gates on canExport.
   // stock_audit_manage (2026-11-02): the per-SKU XLS,
   // app/api/stock-audit/audits/[id]/export — listed ahead of the route.
-  canExport: ["mrn", "reports_ti_report", "reports_trip_detail", "stock_audit_manage"],
+  // pod_desk (2026-12-10): the dashboard's history Excel (step 7) — listed ahead of the route.
+  canExport: ["mrn", "reports_ti_report", "reports_trip_detail", "stock_audit_manage", "pod_desk"],
   // MRN ONLY: api/mrn/[mrnId]/delete:53. Every other delete path uses a role
   // check instead (§5).
   canDelete: ["mrn"],
@@ -792,6 +812,10 @@ const PAGE_LABEL_OVERRIDES: Record<string, string> = {
   // /admin/access row can never fall back to the raw key. Not "Trip Report" —
   // that is the NTS mirror's `trip_report` row, a different key and screen.
   trip_sheet:          "Trip Sheets",
+  // POD Tracker (2026-12-10). pod_desk is not in PAGE_NAV_MAP yet, so without
+  // its override the row would read its raw key.
+  pod_tracker:         "POD Tracker · Phone",
+  pod_desk:            "POD Tracker · Desk",
   // Not in PAGE_NAV_MAP. The "Tint Manager · Panel:" prefix keeps the three
   // reading as tabs of that one screen, directly under its own row.
   tint_panel_items:    "Tint Manager · Panel: Items",
@@ -834,7 +858,7 @@ export function pageLabel(pageKey: string): string {
 }
 
 /**
- * The 62 keys grouped for display (counted 2026-11-02 — + the two stock audit keys; 60 on 2026-10-24; said 55, stale at 59). Every key in ALL_PAGE_KEYS appears exactly
+ * The 64 keys grouped for display (counted 2026-12-10 — + pod_tracker / pod_desk; 62 on 2026-11-02 with the two stock audit keys; 60 on 2026-10-24; said 55, stale at 59). Every key in ALL_PAGE_KEYS appears exactly
  * once — ACCESS_SECTIONS is asserted against it by the access page, so adding a
  * key to ALL_PAGE_KEYS without adding it here is caught rather than silently
  * hiding a row.
@@ -848,9 +872,10 @@ export const ACCESS_SECTIONS: { label: string; keys: PageKey[] }[] = [
     // family reads as one block on /admin/access: the screen, its Picking tab,
     // then the six decisions the Orders tab allows.
     // floor_add_invoices and floor_split_load sit directly under their host screen, `floor`.
-    // stock_audit_count / stock_audit_manage (2026-11-02) follow trip_sheet, as in ALL_PAGE_KEYS.
+    // stock_audit_count / stock_audit_manage (2026-11-02) follow trip_sheet, as in ALL_PAGE_KEYS;
+    // pod_tracker / pod_desk (2026-12-10) follow them.
     "picking", "floor", "floor_add_invoices", "floor_split_load", "mrn", "ci", "freight_trips", "trip_sheet",
-    "stock_audit_count", "stock_audit_manage", "mail_orders", "billing_picking",
+    "stock_audit_count", "stock_audit_manage", "pod_tracker", "pod_desk", "mail_orders", "billing_picking",
     "billing_print", "billing_telephonic", "billing_pick_delete",
     "billing_hold", "billing_slot", "billing_urgent", "billing_ship_to",
     "billing_hand", "billing_ci",

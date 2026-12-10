@@ -9,7 +9,7 @@ import {
   ClipboardList, Layers, User, Zap, Upload,
   Truck, Warehouse, Users, Package, MapPin, FileText, Palette, BarChart2, LayoutDashboard, Mail,
   FlaskConical, Route, PackageCheck, Container, Undo2, LayoutGrid, ReceiptText,
-  Calculator, ClipboardCheck,
+  Calculator, ClipboardCheck, FileSignature,
 } from "lucide-react";
 import { useRoleSidebar } from "./role-sidebar-provider";
 import type { NavItemConfig } from "@/lib/permissions";
@@ -96,6 +96,9 @@ export const ICON_MAP: Record<string, React.ComponentType<{ className?: string }
   // Neither is used by any other row.
   stock_audit_count:   Calculator,
   stock_audit_manage:  ClipboardCheck,
+  // POD Tracker (2026-12-10). `FileSignature` — a signed paper. Used by no other row.
+  // pod_desk gets its glyph with its page (step 7).
+  pod_tracker:         FileSignature,
 };
 
 export const DEFAULT_ICON = User;

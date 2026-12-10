@@ -33,8 +33,15 @@ const PHASE1_BLOCKED: string[] = [];
 export default auth(function middleware(req) {
   const { pathname } = req.nextUrl;
 
+  // 🔴 /pod (POD Tracker, 2026-12-10) IS PRIVATE — checked BEFORE the public
+  // list, because the "/po" entry below is a startsWith() PREFIX and would
+  // otherwise make /pod public. Exact segment only (/pod, /pod/…), so /po,
+  // /po2, /po9 and /po-v2-… keep their prefix match untouched. Falls through to
+  // the session gate at the foot. (/api/pod/* was never public — no entry matches it.)
+  const isPodPath = pathname === "/pod" || pathname.startsWith("/pod/");
+
   // Always allow public paths
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
+  if (!isPodPath && PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
     return NextResponse.next();
   }
 

@@ -1862,6 +1862,10 @@ model app_settings {
   // would fire on INSERT only and quietly go stale — the push_subscriptions /
   // sku_master_v2 trap. Neither directive changes the database.
   updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  // v27.85 (2026-12-10, sql/2026-12-10-pod-settings.sql) — a setting's VALUE,
+  // for the few keys that are not plain on/off. Live: text NULL, no default.
+  // NULL on every flag row. First user: pod.startFrom ('YYYY-MM-DD', IST).
+  value       String?
 }
 
 model order_splits {
