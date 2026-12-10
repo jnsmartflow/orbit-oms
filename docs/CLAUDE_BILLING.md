@@ -1,5 +1,5 @@
 # CLAUDE_BILLING.md — Billing desk (/mail-orders, billing face)
-# v1.1 · Schema v27.74 · October 2026 · updated 2026-10-24 · Lives in: orbit-oms/docs/
+# v1.2 · Schema v27.74 · December 2026 · updated 2026-12-10 · Lives in: orbit-oms/docs/
 # Load with: CLAUDE.md (repo root) + docs/CLAUDE_CORE.md + docs/CLAUDE_UI.md + docs/CLAUDE_MAIL_ORDERS.md
 
 Reconciled against CORE v150 (Schema v27.74) on 2026-10-24; columns and tables this file relies on are in §10 with their versions.
@@ -612,7 +612,7 @@ what Billing reads or writes.
 | `trips.billingCopiedAt` / `billingCopiedById` | Timestamptz / Int, FK `ON DELETE SET NULL` (v27.35) | `copyTripBills` | Since v27.56 means only "the latest copy press" |
 | `trips.billingDoneAt` / `billingDoneById` | Timestamptz / Int, FK stored lowercase `trips_billingdonebyid_fkey` `ON DELETE SET NULL` (v27.56) | `markTripBillingDone` only | The manual Done (§7). Live 2026-10-24: 119 of 121 sent trips done |
 | **`trip_bill_copies`** (v27.56; `kind` `'invoice'` v27.61; `orderInvoiceId` v27.66, NOT NULL v27.74) | 10 columns — `id`, `tripId`, `orderId` (denormalised read key), `orderInvoiceId` → `order_invoices` RESTRICT, `obdNumber` + `invoiceNo` (snapshots; on a split bill's row, that invoice's number), `kind`, `copiedAt`, `copiedById` (NULL only for `backfill`), `createdAt` | `copyTripBills` only (+ the one-off v27.56 PART C backfill) | **UNIQUE `trip_bill_copies_trip_invoice_key` (`tripId`, `orderInvoiceId`)** = the race guard — ONE ROW PER INVOICE ROW PER TRIP. `chk_trip_bill_copies_kind`: `bulk` · `single` · `review` · `backfill` · `invoice`; `chk_trip_bill_copies_actor`. FKs trips / orders RESTRICT. Live trigger (trip child). Live 2026-10-24: 857 rows — bulk 582 · invoice 210 · backfill 39 · review 21 · single 5. Never writes `orders`. CORE §7.16 |
-| `trip_activity.action` `bills_copied` / `billing_done` (v27.56); `invoices_copied` (slice 9, historical) | text, in `chk_trip_activity_action` (18 values) | `logTripBillsCopied` / `logTripBillingDone`; nothing writes `invoices_copied` since 2026-10-05 | Table owned by `CLAUDE_FLOOR_TRIPS.md` §3.3 |
+| `trip_activity.action` `bills_copied` / `billing_done` (v27.56); `invoices_copied` (slice 9, historical) | text, in `chk_trip_activity_action` (22 values since v27.84 — `CLAUDE_FLOOR_TRIPS.md` §3.3) | `logTripBillsCopied` / `logTripBillingDone`; nothing writes `invoices_copied` since 2026-10-05 | Table owned by `CLAUDE_FLOOR_TRIPS.md` §3.3 |
 | `order_invoices` (v27.63 / v27.66) | read only | — | A split OBD's invoices on a trip (§7). Owner `CLAUDE_ORDER_INVOICES.md` |
 
 ---
@@ -715,4 +715,4 @@ what Billing reads or writes.
 
 ---
 
-*CLAUDE_BILLING.md v1.1 · Schema v27.74 · OrbitOMS · updated 2026-10-24 — Print v2 + Copy inv + per-invoice copies (one `trip_bill_copies` row per invoice row per trip; split OBDs one line per invoice; the whole-OBD-before-split copy), the live feed path, six tabs and ten billing ticks. Prior, v1.0 (2026-09-18) — first canonical file for the Billing desk (the billing face of /mail-orders: rollout flag, tab bar, Picking tab, Print tab, action ticks, marker providers, notes font size). Written from the code at ec6343ba and the live results of 2026-09-18; drafts are history.*
+*CLAUDE_BILLING.md v1.2 · Schema v27.74 · OrbitOMS · updated 2026-12-10 — the `chk_trip_activity_action` count in the schema table corrected 18 → 22 (live read); stamp not bumped. Prior, v1.1 (2026-10-24) — Print v2 + Copy inv + per-invoice copies (one `trip_bill_copies` row per invoice row per trip; split OBDs one line per invoice; the whole-OBD-before-split copy), the live feed path, six tabs and ten billing ticks. Prior, v1.0 (2026-09-18) — first canonical file for the Billing desk (the billing face of /mail-orders: rollout flag, tab bar, Picking tab, Print tab, action ticks, marker providers, notes font size). Written from the code at ec6343ba and the live results of 2026-09-18; drafts are history.*

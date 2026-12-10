@@ -363,6 +363,21 @@ model users {
   // (uploadedById / removedById), so BOTH are named on both sides (CORE §7.3).
   shipToCopiesUploaded        ship_to_copies[]         @relation("ShipToCopyUploadedBy")
   shipToCopiesRemoved         ship_to_copies[]         @relation("ShipToCopyRemovedBy")
+  // POD Tracker (2026-12-09, sql/2026-12-09-bill-ack-tracker.sql) — ELEVEN FKs
+  // to users: eight from bill_acks, one from bill_ack_events, three from
+  // trip_ack_items. EVERY ONE MUST STAY EXPLICITLY NAMED ON BOTH SIDES (CORE §7.3).
+  billAcksChecked             bill_acks[]              @relation("BillAckCheckedBy")
+  billAcksBillToSigned        bill_acks[]              @relation("BillAckBillToSignedBy")
+  billAcksPdfReceived         bill_acks[]              @relation("BillAckPdfReceivedBy")
+  billAcksPdfSent             bill_acks[]              @relation("BillAckPdfSentBy")
+  billAcksCourierSent         bill_acks[]              @relation("BillAckCourierSentBy")
+  billAcksDone                bill_acks[]              @relation("BillAckDoneBy")
+  billAcksSorted              bill_acks[]              @relation("BillAckSortedBy")
+  billAcksCreated             bill_acks[]              @relation("BillAckCreatedBy")
+  billAckEvents               bill_ack_events[]        @relation("BillAckEventActor")
+  tripAckItemsAdded           trip_ack_items[]         @relation("TripAckItemAddedBy")
+  tripAckItemsGivenToDriver   trip_ack_items[]         @relation("TripAckItemGivenToDriverBy")
+  tripAckItemsRemoved         trip_ack_items[]         @relation("TripAckItemRemovedBy")
 }
 
 // Per-user page permissions — the table the role→user access conversion is
@@ -994,6 +1009,9 @@ model delivery_point_master {
   // UNNAMED — contrast the two `orders` relations above, which MUST stay named
   // because that model carries two FKs here (CORE §7.3's dual-relation trap).
   tripDrops                trip_drops[]
+  // POD Tracker (2026-12-09) — acks whose BILL-TO resolved to this row
+  // (snapshot pointer, ON DELETE SET NULL). Named for clarity.
+  billAcksBillTo           bill_acks[]               @relation("BillAckBillTo")
 }
 
 model delivery_point_contacts {
@@ -1263,6 +1281,9 @@ model orders {
   // trip after a truck came back. A STORED LINK: no re-delivery action writes
   // this order; its own tripDropId, stage and hold are untouched.
   tripRedeliveries         trip_redeliveries[]       @relation("TripRedeliveryOrder")
+  // POD Tracker (2026-12-09) — the signed-copy rows of this bill, one per
+  // invoice row. A STORED LINK: no POD write ever touches this order.
+  billAcks                 bill_acks[]               @relation("BillAckOrder")
   // Billing Print v2 (2026-10-05, Schema v27.56) — this bill copied on a trip.
   // A STORED LINK: copying never writes this order (lib/billing/print.ts).
   tripBillCopies           trip_bill_copies[]        @relation("TripBillCopyOrder")
@@ -1687,6 +1708,8 @@ model order_invoices {
   billCopies   trip_bill_copies[]
   redeliveries trip_redeliveries[]
   ciReturns    ci_returns[]
+  // POD Tracker (2026-12-09) — at most one (UNIQUE bill_acks_orderInvoiceId_key).
+  billAck      bill_acks?  @relation("BillAckOrderInvoice")
 
   // The row identity and the back-fill's ON CONFLICT target. Its index also
   // serves every lookup by orderId, so there is deliberately no separate
@@ -4318,6 +4341,10 @@ model trips {
   billCopies            trip_bill_copies[]  @relation("TripBillCopyTrip")
   // Trip Sheets per-group WhatsApp shares (v27.71).
   shareLog              TripShareLog[]
+  // POD Tracker (2026-12-09). Named on both sides.
+  billAcksDelivered     bill_acks[]         @relation("BillAckDeliveryTrip")
+  billAckEvents         bill_ack_events[]   @relation("BillAckEventTrip")
+  ackItems              trip_ack_items[]    @relation("TripAckItemTrip")
 
   // ⚠ NO @@unique ON (tripDate, typeCode, seq) SINCE 2026-09-15. The live
   // uniqueness is the PARTIAL index trips_date_type_seq_live_key (see the header
@@ -5062,4 +5089,167 @@ model StockAuditLine {
   @@index([auditId, countedById, createdAt(sort: Desc)], map: "stock_audit_lines_auditId_countedById_createdAt_idx")
   @@index([auditId, updatedAt(sort: Desc)], map: "stock_audit_lines_auditId_updatedAt_idx")
   @@map("stock_audit_lines")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POD TRACKER (Bill Ack Tracker) — 2026-12-09, sql/2026-12-09-bill-ack-tracker.sql
+// (NOT YET RUN LIVE at the time of this edit — run it before `prisma generate`)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// The back office tracks the signed copy (POD / ack) of every delivered SAP
+// invoice. Phone /pod (page key pod_tracker), dashboard /pod/desk (pod_desk) —
+// the keys are added in a later step. Live topic 'pod', switch live.feed.pod.
+// Discovery: docs/prompts/drafts/code-discovery-2026-12-09-bill-ack-tracker.md.
+//
+// 🔴 RULES: no POD write touches orders, order_invoices, order_status_logs, a
+// stage or a hold. Bill-to = import_raw_summary.billToCustomerId, NEVER
+// orders.customerId (the ship-to). No back-fill: rows exist from go-live only.
+//
+// FK and unique names are Prisma's defaults, so no `map:` is needed. Every FK
+// to users is a NAMED relation on both sides (CORE §7.3).
+//
+// 🔴 LIVE CHECKS — NOT EXPRESSIBLE IN PRISMA (text as written in the SQL):
+//   chk_bill_acks_case_type   caseType IN ('local_driver','xd_transporter','xd_our_tempo','other_depot','hand_or_no_trip')
+//   chk_bill_acks_status      status IN ('to_check','with_driver','resend','bill_to_sign','get_pdf','get_courier','send_pdf','send_courier','done')
+//   chk_bill_acks_reason      reason NULL or IN ('with_driver','bill_with_dealer','shop_closed','other')
+//   chk_bill_acks_group_type  groupType NULL or IN ('Local','Upcountry','IGT','Cross')
+//   chk_bill_acks_sort_file   sortFile NULL or IN ('ship_to_file','resend_file')
+//   chk_bill_acks_done_complete  status <> 'done' OR doneAt IS NOT NULL
+// PARTIAL INDEXES (not modelled): bill_acks_open_status_idx (status) and
+//   bill_acks_open_bill_to_idx ("billToCode"), both WHERE status <> 'done'.
+model bill_acks {
+  id               Int             @id @default(autoincrement())
+  orderInvoiceId   Int             @unique
+  orderInvoice     order_invoices  @relation("BillAckOrderInvoice", fields: [orderInvoiceId], references: [id], onDelete: Restrict)
+  orderId          Int
+  order            orders          @relation("BillAckOrder", fields: [orderId], references: [id], onDelete: Restrict)
+  // Bill snapshots at creation.
+  obdNumber        String
+  invoiceNo        String?
+  invoiceDate      DateTime?       @db.Timestamptz(6)
+  soNumber         String?
+  // Parties — snapshots. billTo* from import_raw_summary (latest row per OBD),
+  // resolved customerCode → saturnCustomerCode → customer_dedupe_map; NULL
+  // billToCustomerId = not found in master (the code is still kept). shipTo* =
+  // the EFFECTIVE ship-to of the row (lib/ship-to/effective.ts).
+  billToCode       String?
+  billToName       String?
+  billToCustomerId Int?
+  billToCustomer   delivery_point_master? @relation("BillAckBillTo", fields: [billToCustomerId], references: [id], onDelete: SetNull)
+  shipToCode       String?
+  shipToName       String?
+  /// Ship-to code ≠ bill-to code → the paper must also reach the bill-to dealer.
+  needsBillToSign  Boolean         @default(false)
+  /// See chk_bill_acks_case_type above.
+  caseType         String
+  /// The BILL-TO's delivery type name at creation. NULL = bill-to not in master.
+  groupType        String?
+  /// The Floor trip that took the goods. NULL = hand bill / no trip.
+  deliveryTripId   Int?
+  deliveryTrip     trips?          @relation("BillAckDeliveryTrip", fields: [deliveryTripId], references: [id], onDelete: Restrict)
+  /// Case 4: orders.warehouse code. Case 3: undecided (decision 8).
+  depotCode        String?
+  depotName        String?
+  /// "Whom to reach", cases 2 / 3 — undecided (decision 7). Nothing reads these
+  /// yet; reachType deliberately has NO CHECK.
+  reachType        String?
+  reachName        String?
+  reachContact     String?
+  /// See chk_bill_acks_status above. Open = status <> 'done'.
+  status           String
+  reason           String?
+  remark           String?
+  sortFile         String?
+  checkedAt        DateTime?       @db.Timestamptz(6)
+  checkedById      Int?
+  checkedBy        users?          @relation("BillAckCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+  billToSignedAt   DateTime?       @db.Timestamptz(6)
+  billToSignedById Int?
+  billToSignedBy   users?          @relation("BillAckBillToSignedBy", fields: [billToSignedById], references: [id], onDelete: SetNull)
+  pdfReceivedAt    DateTime?       @db.Timestamptz(6)
+  pdfReceivedById  Int?
+  pdfReceivedBy    users?          @relation("BillAckPdfReceivedBy", fields: [pdfReceivedById], references: [id], onDelete: SetNull)
+  pdfSentAt        DateTime?       @db.Timestamptz(6)
+  pdfSentById      Int?
+  pdfSentBy        users?          @relation("BillAckPdfSentBy", fields: [pdfSentById], references: [id], onDelete: SetNull)
+  courierSentAt    DateTime?       @db.Timestamptz(6)
+  courierSentById  Int?
+  courierSentBy    users?          @relation("BillAckCourierSentBy", fields: [courierSentById], references: [id], onDelete: SetNull)
+  doneAt           DateTime?       @db.Timestamptz(6)
+  doneById         Int?
+  doneBy           users?          @relation("BillAckDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+  sortedAt         DateTime?       @db.Timestamptz(6)
+  sortedById       Int?
+  sortedBy         users?          @relation("BillAckSortedBy", fields: [sortedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(6)
+  /// NULL = created automatically.
+  createdById      Int?
+  createdBy        users?          @relation("BillAckCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedAt        DateTime        @default(now()) @updatedAt @db.Timestamptz(6)
+
+  events           bill_ack_events[] @relation("BillAckEventAck")
+  rides            trip_ack_items[]  @relation("TripAckItemAck")
+
+  @@index([deliveryTripId])
+  @@index([orderId])
+}
+
+// INSERT-ONLY history: one row per press, and per edit after Done. Never
+// updated or deleted. fromStatus / toStatus carry no CHECK on purpose (history
+// must survive a status rename).
+// 🔴 LIVE CHECKS (not in Prisma):
+//   chk_bill_ack_events_action  action IN ('created','received','not_received','given_to_driver',
+//     'bill_to_signed','pdf_received','pdf_sent','courier_sent','courier_received','sorted',
+//     'ride_added','ride_removed','edited')
+//   chk_bill_ack_events_reason  reason NULL or IN ('with_driver','bill_with_dealer','shop_closed','other')
+model bill_ack_events {
+  id         Int       @id @default(autoincrement())
+  ackId      Int
+  ack        bill_acks @relation("BillAckEventAck", fields: [ackId], references: [id], onDelete: Restrict)
+  action     String
+  fromStatus String?
+  /// The status AFTER this event.
+  toStatus   String
+  reason     String?
+  remark     String?
+  tripId     Int?
+  trip       trips?    @relation("BillAckEventTrip", fields: [tripId], references: [id])
+  /// NULL = automatic.
+  actorId    Int?
+  actor      users?    @relation("BillAckEventActor", fields: [actorId], references: [id])
+  detail     Json?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([ackId, createdAt], map: "bill_ack_events_ack_idx")
+  @@index([createdAt(sort: Desc)], map: "bill_ack_events_created_idx")
+}
+
+// An ack-only paper riding a LATER Floor trip. tripId ONLY — no trip_drops FK,
+// so no trip reader counts it (discovery A2). Soft-removed; one live ride per
+// paper.
+// 🔴 LIVE, NOT IN PRISMA:
+//   trip_ack_items_ack_live_key  UNIQUE ("ackId") WHERE "removedAt" IS NULL
+//   chk_trip_ack_items_removed_reason    removedReason NULL or IN ('checked','trip_cancelled','bill_to_left_trip','manual')
+//   chk_trip_ack_items_removed_complete  (removedAt IS NULL) = (removedReason IS NULL)
+model trip_ack_items {
+  id                Int       @id @default(autoincrement())
+  tripId            Int
+  trip              trips     @relation("TripAckItemTrip", fields: [tripId], references: [id], onDelete: Restrict)
+  ackId             Int
+  ack               bill_acks @relation("TripAckItemAck", fields: [ackId], references: [id], onDelete: Restrict)
+  addedAt           DateTime  @default(now()) @db.Timestamptz(6)
+  /// NULL = attached automatically.
+  addedById         Int?
+  addedBy           users?    @relation("TripAckItemAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  givenToDriverAt   DateTime? @db.Timestamptz(6)
+  givenToDriverById Int?
+  givenToDriverBy   users?    @relation("TripAckItemGivenToDriverBy", fields: [givenToDriverById], references: [id], onDelete: SetNull)
+  removedAt         DateTime? @db.Timestamptz(6)
+  /// NULL = removed automatically.
+  removedById       Int?
+  removedBy         users?    @relation("TripAckItemRemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+  removedReason     String?
+
+  @@index([tripId])
+  @@index([ackId])
 }

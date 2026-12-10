@@ -1,5 +1,5 @@
 # CLAUDE_FLOOR_TRIPS.md — Floor Trips (Orbit's own truck plan)
-# v1.4 · Schema v27.74 · October 2026 · updated 2026-10-24 · Lives in: orbit-oms/docs/
+# v1.5 · Schema v27.74 · December 2026 · updated 2026-12-10 · Lives in: orbit-oms/docs/
 # Load with: CLAUDE.md (repo root) + docs/CLAUDE_CORE.md + docs/CLAUDE_UI.md + docs/CLAUDE_FLOOR.md
 
 Trip tables / new columns were live-verified 2026-09-18; columns added since are CORE §7.16 and the §7 chain (v27.41, v27.53, v27.54, v27.56, v27.66, v27.69, v27.71, v27.73, v27.74). Reconciled against CORE v150 (Schema v27.74) on 2026-10-24. **Since v27.66 a bill's trip membership lives on its INVOICE ROWS** (`order_invoices."tripDropId"`) — `CLAUDE_ORDER_INVOICES.md`; an unsplit bill behaves exactly as before.
@@ -25,7 +25,7 @@ This is **not** the NTS trip mirror. See §2 before touching anything named "tri
 | Type choice for a mixed selection, and which trips a delivery-type tab lists | §6 |
 | The drop key and stop order; add / remove / **move** bills — HOW the trip routes use the one trip writer (`setRowsTrip`) | §7, §7.1 |
 | Which trips a desk is about (`lib/trips/live-trips.ts`) | §8 |
-| The activity log and its 18 actions | §9 |
+| The activity log and its 22 actions | §9 |
 | **Re-deliveries** (`trip_redeliveries`, `lib/trips/redelivery.ts`, `/api/floor/trips/[id]/redeliveries`) | §12b |
 | Hand trips, vehicle size, diesel and the manual dispatch time (the trip side) | §3.1, §4 |
 | The pick visibility gate ("desk control"): the key, `/api/floor/pick-gate`, `lib/picking/visibility-gate.ts`, and Show to floor | §11 |
@@ -171,11 +171,16 @@ UNIQUE `trip_drops_trip_seq_key` (`tripId`, `dropSeq`), indexes `trip_drops_trip
 `detail Json?`, `createdAt`. Indexes `trip_activity_trip_idx` (`tripId`, `createdAt`) and
 `trip_activity_created_idx` (`createdAt` DESC).
 
-Live `chk_trip_activity_action` admits exactly **18** values: `created`, `bills_added`, `bills_removed`,
-`vehicle_changed`, `details_changed`, `cancelled`, `released`, `dispatched`, `renamed`, `shown`,
-`taken_back`, `sent_to_billing`, `taken_back_from_billing`, `invoices_copied`, plus `redelivery_added` /
-`redelivery_removed` (v27.53) and `bills_copied` / `billing_done` (v27.56). The TypeScript twin is
-`TRIP_ACTIONS` (`lib/trips/activity.ts`). *(This said 14 until 2026-10-24.)*
+Live `chk_trip_activity_action` admits exactly **22** values (read-only read, 2026-12-10): `created`,
+`bills_added`, `bills_removed`, `vehicle_changed`, `details_changed`, `cancelled`, `released`, `dispatched`,
+`renamed`, `shown`, `taken_back`, `sent_to_billing`, `taken_back_from_billing`, `invoices_copied`, plus
+`redelivery_added` / `redelivery_removed` (v27.53), `bills_copied` / `billing_done` (v27.56),
+`ship_to_changed` / `stops_refreshed` (v27.75) and `ack_items_added` / `ack_items_removed` (v27.84, POD
+Tracker — `trip_ack_items`). The TypeScript twin is `TRIP_ACTIONS` (`lib/trips/activity.ts`), which has
+**20** today: the two v27.84 values join it in the POD Tracker build step, before anything writes them.
+`ship_to_changed` is written by `logTripShipToChanged` (`lib/order-invoices/ship-to.ts`,
+`lib/trips/ship-to-on-trip.ts`); `stops_refreshed` is in the CHECK and `TRIP_ACTIONS` but has no writer
+and no live row (2026-12-10). *(This said 14 until 2026-10-24, and 18 until 2026-12-10 — it had missed v27.75.)*
 
 Because of RESTRICT, a trip with any history cannot be deleted. Trips are cancelled, never deleted.
 
@@ -440,6 +445,9 @@ Live counts 2026-10-24 in brackets.
 | `invoices_copied` | **HISTORICAL** — nothing writes it since Billing Print v2 (2026-10-05; `logTripInvoicesCopied` has no caller). `detail.invoiceNos` on the old rows is their only record. Never rewrite these rows | no (7) |
 | `released` | `POST …/[id]/confirm`; `sql/2026-09-15-slice6-settle-drafts.sql` | **no** (no caller; 7). A vehicle-driven release logs `confirmed: true` inside its `created` / `vehicle_changed` row instead |
 | `dispatched` | `POST …/[id]/dispatch` | **no** (no caller; 5) |
+| `ship_to_changed` | `logTripShipToChanged` — `lib/order-invoices/ship-to.ts`, `lib/trips/ship-to-on-trip.ts` (v27.75) | yes (35 on 2026-12-10) |
+| `stops_refreshed` | none — in the CHECK and `TRIP_ACTIONS` (v27.75), no writer | **no** (0 on 2026-12-10) |
+| `ack_items_added`, `ack_items_removed` | POD Tracker (v27.84, `trip_ack_items`) — in the CHECK only; joins `TRIP_ACTIONS` with its writer in the build step | **no** (not built yet) |
 
 Every action stays in the list and in the CHECK even when its writer goes. Old rows outlive their
 writers. `getTripActivity` reads one trip's history oldest first. It runs only when one trip is opened,
@@ -777,7 +785,7 @@ through route 1; `isReady` and the carry rule treat `dispatched` as done (`bucke
 | `lib/trips/live-trips.ts` | `tripsOnDeskWhere`, `liveTripsOnDeskWhere`: which trips a desk shows (pure) |
 | `lib/trips/queries.ts` | `getTripsForDate`, `getTripDetail`, counts, `isReady`, `deliveryTypes`, route/area labels, `parseTripDate` |
 | `lib/trips/route-label.ts` | `rankRouteName`, `PLACEHOLDER_ROUTE_IDS` (20, 25): the "Adajan +2" label (client-safe) |
-| `lib/trips/activity.ts` | The 18 actions, one writer per action (`logTripBills` words a move), `getTripActivity` |
+| `lib/trips/activity.ts` | `TRIP_ACTIONS` — 20 of the CHECK's 22 actions (§3.3), one writer per action (`logTripBills` words a move), `getTripActivity` |
 | `lib/trips/show.ts` | `setTripShown`, `showTripsHoldingWaitingBills` (no-cliff) |
 | `lib/trips/billing.ts` | `setTripSentToBilling` |
 | `lib/trips/drop.ts` | `findOrCreateTripDrop`, `deleteTripDropIfEmpty` + `compactTripDropSeq` (§7) |
@@ -912,4 +920,4 @@ Evidence: the code at `bb510310` (Add invoices `e0d2989f` writer, readers A / B 
 
 ---
 
-*CLAUDE_FLOOR_TRIPS.md v1.4 · Schema v27.74 · OrbitOMS · updated 2026-10-24 — Add invoices on the trip side (membership on invoice rows through `setRowsTrip`, readers through rows, counts per OBD / load per invoice, dispatched per invoice, re-deliveries per invoice — new §12b), move between trips + the rail confirm (§7.1), and a reconciliation to v27.74 (18 actions, Hand trips, diesel / dispatch time, take-back lock gone, the gate hides To plan, typed drop keys). Rules → `CLAUDE_ORDER_INVOICES.md`. Prior, v1.3 (2026-10-19) — §3.2 and §7: `trip_drops."shipToText"` and the `t:` branch of `chk_trip_drops_key` (CORE v27.73). Prior, v1.2 (2026-10-09) — §1 notes the reports that read `trips` (NTS Trips added); §17 data-quality note on typed "HAND"/"CI" plates. Prior, v1.1 (2026-10-03) — §2 and landmine 1: THREE trip systems (Freight trips added). Prior, v1.0 (2026-09-18) — first canonical file for Orbit's own trips. Written from the code at ec6343ba and the live results of 2026-09-18; drafts are history.*
+*CLAUDE_FLOOR_TRIPS.md v1.5 · Schema v27.74 · OrbitOMS · updated 2026-12-10 — §3.3 action count corrected 18 → 22 against a live read (adds v27.75 `ship_to_changed` / `stops_refreshed` and v27.84 `ack_items_added` / `ack_items_removed`); the §1 ownership table, the §9 action table (four rows added) and the §16 `activity.ts` row follow. Schema stamp deliberately NOT bumped — this was a count fix, not a reconciliation pass (router §4 item 4). Prior, v1.4 (2026-10-24) — Add invoices on the trip side (membership on invoice rows through `setRowsTrip`, readers through rows, counts per OBD / load per invoice, dispatched per invoice, re-deliveries per invoice — new §12b), move between trips + the rail confirm (§7.1), and a reconciliation to v27.74 (18 actions, Hand trips, diesel / dispatch time, take-back lock gone, the gate hides To plan, typed drop keys). Rules → `CLAUDE_ORDER_INVOICES.md`. Prior, v1.3 (2026-10-19) — §3.2 and §7: `trip_drops."shipToText"` and the `t:` branch of `chk_trip_drops_key` (CORE v27.73). Prior, v1.2 (2026-10-09) — §1 notes the reports that read `trips` (NTS Trips added); §17 data-quality note on typed "HAND"/"CI" plates. Prior, v1.1 (2026-10-03) — §2 and landmine 1: THREE trip systems (Freight trips added). Prior, v1.0 (2026-09-18) — first canonical file for Orbit's own trips. Written from the code at ec6343ba and the live results of 2026-09-18; drafts are history.*
