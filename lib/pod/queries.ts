@@ -369,6 +369,7 @@ function paperFromAck(a: AckRow, kind: "delivery" | "ride", tripId: number): Pod
     // Nth time it goes out: the delivery itself was the 1st, each ride one more.
     resendTimes: resend ? a.rides.length + 1 : null,
     open,
+    onLaterTrip: kind === "delivery" && liveRide !== null,
     answered: open ? null : answeredOf(a.status, a.reason),
   };
 }
@@ -392,6 +393,7 @@ function paperFromSnapshot(s: AckSnapshot): PodPaper {
     signPaper: false,
     resendTimes: null,
     open: false,
+    onLaterTrip: false,
     answered: null,
   };
 }

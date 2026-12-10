@@ -79,6 +79,8 @@ export interface PodPaper {
   resendTimes: number | null;
   /** Still to answer on THIS trip (false = already answered; a press is an edit). */
   open: boolean;
+  /** A delivery paper now riding a LATER trip: read-only here, answered there. */
+  onLaterTrip: boolean;
   /** The answer already stored for this trip, when not open. */
   answered: "received" | "not_received" | null;
 }

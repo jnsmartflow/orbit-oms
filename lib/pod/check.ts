@@ -109,6 +109,10 @@ export async function saveTripCheck(tripId: number, userId: number, answers: Pod
         conflicts.push({ ackId: a.id, message: "Not delivered on this trip" });
         continue;
       }
+      if (liveRide !== null) {
+        conflicts.push({ ackId: a.id, message: "This paper is on a later trip — check it there" });
+        continue;
+      }
     } else {
       const here = a.rides
         .filter((r) => r.tripId === tripId && (r.removedAt === null || r.removedReason === POD_RIDE_CLOSE.CHECKED))
