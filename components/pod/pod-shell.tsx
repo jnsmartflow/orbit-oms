@@ -3,8 +3,9 @@
 // components/pod/pod-shell.tsx — POD Tracker, the phone app (/pod, step 3).
 //
 // FOUR TABS in the shared bottom bar (RoleLayoutClient workflowTabs, the CI
-// pattern): To Driver · From Driver · Done · Cross / IGT ("Coming soon" until
-// step 6). Badges come from the board's OWN fetch, never a guessed increment.
+// pattern): To Driver · From Driver · Done · Cross / IGT (step 4: plain
+// Received / Pending lists, components/pod/cross-tab.tsx). Badges come from
+// the boards' OWN fetches, never a guessed increment.
 //
 // FULL-SCREEN STEPS (bar hidden, like a bill on /ci): Open trip → Given to
 // driver; Check bills → Save → Sort → Done. Edit from Done reuses Check bills
@@ -16,7 +17,7 @@
 // ONE face at every width: ≥768px the same screen sits in a centred 480px
 // column with the sidebar beside it (the stock-count / CI layout).
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeftRight, CheckCheck, ClipboardCheck, Truck } from "lucide-react";
 import { RoleLayoutClient } from "@/components/shared/role-layout-client";
 import { ModuleMobileHeader } from "@/components/shared/module-mobile-header";
@@ -25,14 +26,17 @@ import type { RoleSidebarRole } from "@/components/shared/role-sidebar";
 import type { WorkflowTab } from "@/components/shared/workflow-tab-bar";
 import type { NavItemConfig } from "@/lib/permissions";
 import { CheckBills, type CheckSaved } from "./check-bills";
+import { CrossTab } from "./cross-tab";
 import { DoneTab } from "./done-tab";
 import { FromDriverTab } from "./from-driver";
 import { PullToRefresh } from "./pull-to-refresh";
 import { SortView } from "./sort-view";
 import { ToDriverTab } from "./to-driver";
-import { ListNote, NavSpacer } from "./trip-card";
+import { ListNote } from "./trip-card";
 import { TripOut } from "./trip-out";
 import { usePodBoard } from "./use-pod-board";
+import { useCrossBoard } from "./use-cross-board";
+import type { PodListItem } from "@/lib/pod/types";
 
 type TabKey = "to" | "from" | "done" | "cross";
 const TAB_KEYS: TabKey[] = ["to", "from", "done", "cross"];
@@ -69,22 +73,45 @@ export function PodShell({
   const [screen, setScreen] = useState<Screen>({ kind: "board" });
   const onBoard = screen.kind === "board";
   const { board, error, reload } = usePodBoard(!onBoard);
+  const [crossQ, setCrossQ] = useState("");
+  const cross = useCrossBoard(!onBoard, crossQ);
+  // The badge counts the UNSEARCHED lists — a search must not change it.
+  const [crossCount, setCrossCount] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (cross.board && crossQ === "") setCrossCount(cross.board.pendingCount);
+  }, [cross.board, crossQ]);
+  const setCrossBoard = cross.setBoard;
+  const reloadCross = cross.reload;
+  const onCrossItem = useCallback(
+    (item: PodListItem) => {
+      // Swap the pressed item in place at once, then refetch the truth.
+      setCrossBoard((b) => {
+        if (!b) return b;
+        const swap = (gs: typeof b.transporter) =>
+          gs.map((g) => ({ ...g, items: g.items.map((i) => (i.key === item.key ? item : i)) }));
+        return { ...b, transporter: swap(b.transporter), send: swap(b.send), hand: swap(b.hand) };
+      });
+      void reloadCross();
+    },
+    [setCrossBoard, reloadCross],
+  );
   // The spinner shows for a PULL only — the 30 s poll refreshes silently.
   const [pulling, setPulling] = useState(false);
   const pullRefresh = useCallback(async () => {
     setPulling(true);
     try {
       await reload();
+      await reloadCross();
     } finally {
       setPulling(false);
     }
-  }, [reload]);
+  }, [reload, reloadCross]);
 
   const workflowTabs: WorkflowTab[] = [
     { key: "to", label: TAB_LABEL.to, icon: Truck, count: board?.toDriver.length },
     { key: "from", label: TAB_LABEL.from, icon: ClipboardCheck, count: board?.fromDriver.length },
     { key: "done", label: TAB_LABEL.done, icon: CheckCheck },
-    { key: "cross", label: TAB_LABEL.cross, icon: ArrowLeftRight },
+    { key: "cross", label: TAB_LABEL.cross, icon: ArrowLeftRight, count: crossCount },
   ];
 
   const backToBoard = useCallback((to?: TabKey) => {
@@ -115,8 +142,8 @@ export function PodShell({
               refreshing={pulling}
               onRefresh={pullRefresh}
             >
-              {error && !board && <ListNote>{error}</ListNote>}
-              {!board && !error && <ListNote>Loading…</ListNote>}
+              {tab !== "cross" && error && !board && <ListNote>{error}</ListNote>}
+              {tab !== "cross" && !board && !error && <ListNote>Loading…</ListNote>}
               {board && tab === "to" && (
                 <ToDriverTab
                   trips={board.toDriver}
@@ -130,13 +157,18 @@ export function PodShell({
                 <FromDriverTab trips={board.fromDriver} canEdit={canEdit} onCheck={(tripId) => setScreen({ kind: "check", tripId, mode: "check" })} />
               )}
               {board && tab === "done" && (
-                <DoneTab trips={board.done} canEdit={canEdit} onEdit={(tripId) => setScreen({ kind: "check", tripId, mode: "edit" })} />
+                <DoneTab
+                  trips={board.done}
+                  canEdit={canEdit}
+                  onEdit={(tripId) => setScreen({ kind: "check", tripId, mode: "edit" })}
+                  onOpenCross={(tripNumber) => {
+                    setCrossQ(tripNumber);
+                    setTab("cross");
+                  }}
+                />
               )}
               {tab === "cross" && (
-                <>
-                  <ListNote>Coming soon</ListNote>
-                  <NavSpacer />
-                </>
+                <CrossTab board={cross.board} error={cross.error} q={crossQ} onQ={setCrossQ} canEdit={canEdit} onItem={onCrossItem} />
               )}
             </BoardFrame>
           )}

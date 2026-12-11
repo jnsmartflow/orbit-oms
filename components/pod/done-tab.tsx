@@ -4,6 +4,8 @@
 // 7 days (from the board), and a search that reaches all time
 // (/api/pod/done?q=). Each card shows the given / checked stamps and the
 // number of edits; Edit reopens Check bills (every change logged 'edited').
+// A search hit on an I / C or Hand trip has no Check bills: it opens the
+// Cross / IGT tab searched for that trip (step 4 e4).
 
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
@@ -15,10 +17,12 @@ export function DoneTab({
   trips,
   canEdit,
   onEdit,
+  onOpenCross,
 }: {
   trips: PodTripCard[];
   canEdit: boolean;
   onEdit: (tripId: number) => void;
+  onOpenCross: (tripNumber: string) => void;
 }): React.JSX.Element {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<PodTripCard[] | null>(null);
@@ -95,9 +99,15 @@ export function DoneTab({
                   </p>
                 )}
               </div>
-              <button type="button" onClick={() => onEdit(t.tripId)} className={`${SECONDARY_BTN} mt-3 w-full`}>
-                {canEdit ? "Edit" : "View"}
-              </button>
+              {t.tripKind === "our" ? (
+                <button type="button" onClick={() => onEdit(t.tripId)} className={`${SECONDARY_BTN} mt-3 w-full`}>
+                  {canEdit ? "Edit" : "View"}
+                </button>
+              ) : (
+                <button type="button" onClick={() => onOpenCross(t.tripNumber)} className={`${SECONDARY_BTN} mt-3 w-full`}>
+                  Open in Cross / IGT
+                </button>
+              )}
             </TripCardBox>
           ))}
         </div>
