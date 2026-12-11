@@ -33,12 +33,13 @@ import {
   POD_RIDE_CLOSE,
   POD_SORT_FILE,
   POD_STATUS,
+  POD_TRANSPORTER_TRIP_TYPES,
   type PodCase,
   type PodReason,
   type PodSortFile,
   type PodStatus,
 } from "./vocab";
-import type { PodBoard, PodPaper, PodTripCard, PodTripDetail } from "./types";
+import type { PodBoard, PodPaper, PodTripCard, PodTripDetail, PodTripKind } from "./types";
 
 const DONE_WINDOW_DAYS = 7;
 const SEARCH_LIMIT = 50;
@@ -75,6 +76,11 @@ const TRIP_SELECT = {
 
 type TripRow = Prisma.tripsGetPayload<{ select: typeof TRIP_SELECT }>;
 
+export function tripKindOf(t: { isHand: boolean; typeCode: string }): PodTripKind {
+  if (t.isHand) return "hand";
+  return (POD_TRANSPORTER_TRIP_TYPES as readonly string[]).includes(t.typeCode) ? "transporter" : "our";
+}
+
 function ymd(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -94,6 +100,7 @@ function blankCard(t: TripRow, placeholders: ReadonlySet<string>): PodTripCard {
   );
   return {
     tripId: t.id,
+    tripKind: tripKindOf(t),
     tripNumber: t.tripNumber,
     tripDate: ymd(t.tripDate),
     typeCode: t.typeCode,
@@ -260,10 +267,12 @@ export async function getPodBoard(): Promise<PodBoard> {
     c.withDriverCount = o?.withDriver ?? 0;
   }
 
-  // Done — checked in the last 7 days, nothing open.
+  // Done — our L / U trips checked in the last 7 days, nothing open. I / C and
+  // Hand trips carry list presses (Cross / IGT tab) but no Check bills — they are
+  // reached through the Done SEARCH, which sends them to that tab (step 4 e4).
   const since = new Date(Date.now() - DONE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const recent = await prisma.bill_ack_events.findMany({
-    where: { action: { in: [...POD_CHECK_EVENTS] }, tripId: { not: null }, createdAt: { gte: since } },
+    where: { action: { in: [...POD_CHECK_EVENTS] }, trip: OUR_TRIP_WHERE, createdAt: { gte: since } },
     select: { tripId: true },
     distinct: ["tripId"],
   });
@@ -287,7 +296,7 @@ export async function searchPodDone(q: string): Promise<PodTripCard[]> {
   const trips = await prisma.trips.findMany({
     where: {
       AND: [
-        { billAckEvents: { some: { action: { in: [...POD_CHECK_EVENTS] } } } },
+        { billAckEvents: { some: { action: { in: [...POD_CHECK_EVENTS, POD_EVENT.COURIER_SENT] } } } },
         {
           OR: [
             { tripNumber: contains },

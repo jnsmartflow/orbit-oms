@@ -18,8 +18,10 @@
 //                                             the trip stays in From Driver)
 //   Not received · any other reason         → resend, sortFile resend_file;
 //                                             a live ride closes ('checked')
-// FINAL by case: local_driver / hand_or_no_trip → done · xd_our_tempo → send_pdf
-//                · other_depot → send_courier · xd_transporter → get_pdf (step 6).
+// FINAL by case: local_driver / hand_or_no_trip / xd_transporter → done ·
+//                xd_our_tempo → send_pdf · other_depot → send_courier.
+//                (xd_transporter was a get_pdf placeholder in step 3; step 4
+//                made Received = done for it — no live path ever used the old one.)
 //
 // An EDIT = answering a paper that was already answered (not open on this
 // trip). Its event action is 'edited' (decision 6: every edit after Done is
@@ -84,8 +86,6 @@ export function finalStatusFor(caseType: PodCase): PodStatus {
       return POD_STATUS.SEND_PDF;
     case POD_CASE.OTHER_DEPOT:
       return POD_STATUS.SEND_COURIER;
-    case POD_CASE.XD_TRANSPORTER:
-      return POD_STATUS.GET_PDF;
     default:
       return POD_STATUS.DONE;
   }
@@ -188,4 +188,105 @@ export function applyPress(
     reopenRide,
     event: isEdit ? POD_EVENT.EDITED : event,
   };
+}
+
+// ══ THE CROSS / IGT TAB LISTS (step 4, 2026-12-11) ═══════════════════════════
+// One press on a plain list: Received (Sent) or Pending. No reasons.
+//
+//   transporter / hand  no row    · Received → CREATE the row at 'done'
+//                                                (events 'created', 'received')
+//                       no row    · Pending  → nothing (Pending is the default)
+//                       done      · Pending  → get_courier ("waiting to get
+//                                                ack"), doneAt cleared ('edited')
+//                       get_courier · Received → done ('edited')
+//   send                send_pdf / send_courier · Sent → done + courierSentAt
+//                                                ('courier_sent')
+//                       done      · Pending  → back to the case's send_* status
+//                                                (finalStatusFor), courierSentAt
+//                                                and doneAt cleared ('edited')
+// The same answer as stored → noop. A row of another case, or a send row at a
+// status the list does not hold, is refused (invalid).
+
+export type ListSection = "transporter" | "hand" | "send";
+/** "received" = Received on the transporter / hand lists, Sent on the send list. */
+export type ListPressResult = "received" | "pending";
+
+export interface ListTransition {
+  invalid: boolean;
+  noop: boolean;
+  /** Make the bill_acks row (no row yet). */
+  create: boolean;
+  toStatus: PodStatus | null;
+  stampDone: boolean;
+  clearDone: boolean;
+  stampSent: boolean;
+  clearSent: boolean;
+  events: PodEvent[];
+}
+
+/** The caseType a list's row carries. */
+export function caseForSection(section: ListSection): PodCase[] {
+  if (section === "transporter") return [POD_CASE.XD_TRANSPORTER];
+  if (section === "hand") return [POD_CASE.HAND_OR_NO_TRIP];
+  return [POD_CASE.XD_OUR_TEMPO, POD_CASE.OTHER_DEPOT];
+}
+
+/** How a list shows a stored row. */
+export function listAnswerOf(status: PodStatus | null): ListPressResult {
+  return status === POD_STATUS.DONE ? "received" : "pending";
+}
+
+const LIST_NONE: ListTransition = {
+  invalid: false,
+  noop: true,
+  create: false,
+  toStatus: null,
+  stampDone: false,
+  clearDone: false,
+  stampSent: false,
+  clearSent: false,
+  events: [],
+};
+
+export function applyListPress(
+  section: ListSection,
+  current: { status: PodStatus; caseType: PodCase } | null,
+  press: ListPressResult,
+): ListTransition {
+  if (current !== null && !caseForSection(section).includes(current.caseType)) {
+    return { ...LIST_NONE, invalid: true };
+  }
+
+  if (section === "send") {
+    if (current === null) return { ...LIST_NONE, invalid: true };
+    const sendStatus = finalStatusFor(current.caseType);
+    const held = current.status === POD_STATUS.DONE || current.status === sendStatus;
+    if (!held) return { ...LIST_NONE, invalid: true };
+    if (listAnswerOf(current.status) === press) return LIST_NONE;
+    if (press === "received") {
+      return { ...LIST_NONE, noop: false, toStatus: POD_STATUS.DONE, stampDone: true, stampSent: true, events: [POD_EVENT.COURIER_SENT] };
+    }
+    return { ...LIST_NONE, noop: false, toStatus: sendStatus, clearDone: true, clearSent: true, events: [POD_EVENT.EDITED] };
+  }
+
+  // transporter / hand
+  if (current === null) {
+    if (press === "pending") return LIST_NONE;
+    return {
+      ...LIST_NONE,
+      noop: false,
+      create: true,
+      toStatus: POD_STATUS.DONE,
+      stampDone: true,
+      events: [POD_EVENT.CREATED, POD_EVENT.RECEIVED],
+    };
+  }
+  if (current.status !== POD_STATUS.DONE && current.status !== POD_STATUS.GET_COURIER) {
+    return { ...LIST_NONE, invalid: true };
+  }
+  if (listAnswerOf(current.status) === press) return LIST_NONE;
+  if (press === "received") {
+    return { ...LIST_NONE, noop: false, toStatus: POD_STATUS.DONE, stampDone: true, events: [POD_EVENT.EDITED] };
+  }
+  return { ...LIST_NONE, noop: false, toStatus: POD_STATUS.GET_COURIER, clearDone: true, events: [POD_EVENT.EDITED] };
 }

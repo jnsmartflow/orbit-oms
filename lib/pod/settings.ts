@@ -24,6 +24,11 @@ export function startFromDate(startFrom: string): Date {
   return new Date(`${startFrom}T00:00:00Z`);
 }
 
+/** The start as an instant: IST midnight of that day (for timestamps like orders.handAt). */
+export function startFromInstant(startFrom: string): Date {
+  return new Date(`${startFrom}T00:00:00+05:30`);
+}
+
 export async function getPodStartFrom(): Promise<string | null> {
   const row = await prisma.app_settings.findUnique({
     where: { settingKey: POD_SETTING_START_FROM },

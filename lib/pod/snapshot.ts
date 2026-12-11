@@ -68,7 +68,8 @@ export interface AckSnapshot {
   depotCode: string | null;
 }
 
-export async function buildSnapshots(rows: SnapshotRow[]): Promise<AckSnapshot[]> {
+/** opts.caseType — the Cross / IGT tab lists fix the case by list, not by bill-to (step 4). */
+export async function buildSnapshots(rows: SnapshotRow[], opts: { caseType?: PodCase } = {}): Promise<AckSnapshot[]> {
   if (rows.length === 0) return [];
 
   const billToByObd = await loadBillToByObd(Array.from(new Set(rows.map((r) => r.order.obdNumber))));
@@ -129,7 +130,7 @@ export async function buildSnapshots(rows: SnapshotRow[]): Promise<AckSnapshot[]
         shipTo: shipKey,
         shipToTyped: typed,
       }),
-      caseType: caseTypeFor({ isObdImport: o.isObdImport, warehouse: o.warehouse, groupType }),
+      caseType: opts.caseType ?? caseTypeFor({ isObdImport: o.isObdImport, warehouse: o.warehouse, groupType }),
       groupType,
       depotCode: otherDepot ? o.warehouse?.trim() ?? null : null,
     };

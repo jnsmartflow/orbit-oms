@@ -4,7 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyPress, finalStatusFor, isOpenForCheck, isSignPaper, type AckState } from "./state";
+import { applyListPress, applyPress, finalStatusFor, isOpenForCheck, isSignPaper, listAnswerOf, type AckState } from "./state";
 import { caseTypeFor, groupTypeFor, isOtherDepotBill, needsBillToSignFor } from "./classify";
 import { POD_CASE, POD_EVENT, POD_SORT_FILE, POD_STATUS } from "./vocab";
 
@@ -29,7 +29,7 @@ test("final status by case", () => {
   assert.equal(finalStatusFor(POD_CASE.HAND_OR_NO_TRIP), POD_STATUS.DONE);
   assert.equal(finalStatusFor(POD_CASE.XD_OUR_TEMPO), POD_STATUS.SEND_PDF);
   assert.equal(finalStatusFor(POD_CASE.OTHER_DEPOT), POD_STATUS.SEND_COURIER);
-  assert.equal(finalStatusFor(POD_CASE.XD_TRANSPORTER), POD_STATUS.GET_PDF);
+  assert.equal(finalStatusFor(POD_CASE.XD_TRANSPORTER), POD_STATUS.DONE);
 });
 
 // ── delivery · Received ─────────────────────────────────────────────────────
@@ -208,4 +208,92 @@ test("needsBillToSign: by row id, then by any shared code; never a name", () => 
   assert.equal(needsBillToSignFor({ billTo: { id: null, codes: [] }, shipTo: { id: null, codes: ["B"] }, shipToTyped: false }), false);
   // typed site → always
   assert.equal(needsBillToSignFor({ billTo: { id: 5, codes: ["A"] }, shipTo: { id: 5, codes: ["A"] }, shipToTyped: true }), true);
+});
+
+// ── step 4: the Cross / IGT tab lists ───────────────────────────────────────
+const T = POD_CASE.XD_TRANSPORTER;
+const H = POD_CASE.HAND_OR_NO_TRIP;
+
+test("list: no row · Received → create at done, events created + received", () => {
+  for (const section of ["transporter", "hand"] as const) {
+    const t = applyListPress(section, null, "received");
+    assert.equal(t.invalid, false);
+    assert.equal(t.noop, false);
+    assert.equal(t.create, true);
+    assert.equal(t.toStatus, POD_STATUS.DONE);
+    assert.equal(t.stampDone, true);
+    assert.deepEqual(t.events, [POD_EVENT.CREATED, POD_EVENT.RECEIVED]);
+  }
+});
+
+test("list: no row · Pending → nothing written", () => {
+  const t = applyListPress("transporter", null, "pending");
+  assert.equal(t.noop, true);
+  assert.equal(t.create, false);
+  assert.deepEqual(t.events, []);
+});
+
+test("list: done · Pending → get_courier, done cleared, edited", () => {
+  const t = applyListPress("hand", { status: POD_STATUS.DONE, caseType: H }, "pending");
+  assert.equal(t.toStatus, POD_STATUS.GET_COURIER);
+  assert.equal(t.clearDone, true);
+  assert.equal(t.stampDone, false);
+  assert.deepEqual(t.events, [POD_EVENT.EDITED]);
+});
+
+test("list: get_courier · Received → done, edited", () => {
+  const t = applyListPress("transporter", { status: POD_STATUS.GET_COURIER, caseType: T }, "received");
+  assert.equal(t.toStatus, POD_STATUS.DONE);
+  assert.equal(t.stampDone, true);
+  assert.deepEqual(t.events, [POD_EVENT.EDITED]);
+});
+
+test("list: same answer → noop", () => {
+  assert.equal(applyListPress("transporter", { status: POD_STATUS.DONE, caseType: T }, "received").noop, true);
+  assert.equal(applyListPress("transporter", { status: POD_STATUS.GET_COURIER, caseType: T }, "pending").noop, true);
+  assert.equal(applyListPress("send", { status: POD_STATUS.SEND_PDF, caseType: POD_CASE.XD_OUR_TEMPO }, "pending").noop, true);
+  assert.equal(applyListPress("send", { status: POD_STATUS.DONE, caseType: POD_CASE.OTHER_DEPOT }, "received").noop, true);
+});
+
+test("list: a row of another case is refused", () => {
+  assert.equal(applyListPress("transporter", { status: POD_STATUS.DONE, caseType: H }, "pending").invalid, true);
+  assert.equal(applyListPress("hand", { status: POD_STATUS.DONE, caseType: POD_CASE.LOCAL_DRIVER }, "pending").invalid, true);
+  assert.equal(applyListPress("send", { status: POD_STATUS.DONE, caseType: POD_CASE.LOCAL_DRIVER }, "pending").invalid, true);
+  assert.equal(applyListPress("send", null, "received").invalid, true);
+});
+
+test("list: transporter row at a step-3 status is refused", () => {
+  assert.equal(applyListPress("transporter", { status: POD_STATUS.TO_CHECK, caseType: T }, "received").invalid, true);
+});
+
+test("send: Sent → done + courierSentAt, courier_sent", () => {
+  for (const [caseType, status] of [
+    [POD_CASE.XD_OUR_TEMPO, POD_STATUS.SEND_PDF],
+    [POD_CASE.OTHER_DEPOT, POD_STATUS.SEND_COURIER],
+  ] as const) {
+    const t = applyListPress("send", { status, caseType }, "received");
+    assert.equal(t.toStatus, POD_STATUS.DONE);
+    assert.equal(t.stampSent, true);
+    assert.equal(t.stampDone, true);
+    assert.deepEqual(t.events, [POD_EVENT.COURIER_SENT]);
+  }
+});
+
+test("send: done · Pending → back to the case's send status, sent + done cleared", () => {
+  const a = applyListPress("send", { status: POD_STATUS.DONE, caseType: POD_CASE.XD_OUR_TEMPO }, "pending");
+  assert.equal(a.toStatus, POD_STATUS.SEND_PDF);
+  assert.equal(a.clearSent, true);
+  assert.equal(a.clearDone, true);
+  assert.deepEqual(a.events, [POD_EVENT.EDITED]);
+  assert.equal(applyListPress("send", { status: POD_STATUS.DONE, caseType: POD_CASE.OTHER_DEPOT }, "pending").toStatus, POD_STATUS.SEND_COURIER);
+});
+
+test("send: a row still at bill_to_sign is not on the list", () => {
+  assert.equal(applyListPress("send", { status: POD_STATUS.BILL_TO_SIGN, caseType: POD_CASE.XD_OUR_TEMPO }, "received").invalid, true);
+});
+
+test("listAnswerOf", () => {
+  assert.equal(listAnswerOf(POD_STATUS.DONE), "received");
+  assert.equal(listAnswerOf(POD_STATUS.GET_COURIER), "pending");
+  assert.equal(listAnswerOf(null), "pending");
 });

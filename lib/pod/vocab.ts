@@ -8,7 +8,26 @@
 //
 // PURE — no Prisma, safe in client components.
 
-/** bill_acks.status — chk_bill_acks_status. */
+/**
+ * bill_acks.status — chk_bill_acks_status.
+ *
+ * WHAT EACH STATUS MEANS, BY caseType (the dashboard reads these — keep them):
+ *   local_driver    to_check → (with_driver | resend | bill_to_sign) → done   (step 3, Check bills)
+ *   xd_our_tempo    as local_driver, but the last sign lands on send_pdf; the
+ *                   Cross / IGT tab's "Send to depot" press → done + courierSentAt
+ *   other_depot     as local_driver, but lands on send_courier; "Send to depot"
+ *                   → done + courierSentAt
+ *   xd_transporter  (bills on an I / C trip, ANY bill-to — step 4 e1) the row is
+ *                   born on the first Received press: done = received;
+ *                   get_courier = "waiting to get ack" (Received undone). No row
+ *                   = pending, never pressed.
+ *   hand_or_no_trip (bills with orders.handAt — the dealer collected) same as
+ *                   xd_transporter: done = received, get_courier = waiting, no
+ *                   row = pending. "No trip" bills are not tracked (step 4 gate d).
+ * 🔴 "Sent" stamps courierSentAt for BOTH send cases (step 4, Smart Flow) —
+ *    pdfSentAt is unused until the PDF / courier split returns.
+ * get_pdf is in the CHECK but written by nothing yet.
+ */
 export const POD_STATUS = {
   TO_CHECK: "to_check",
   WITH_DRIVER: "with_driver",
@@ -110,6 +129,12 @@ export const POD_HOME_WAREHOUSE = "IN53";
 
 /** The trip letters this step handles: our own Local / Upcountry trucks. */
 export const POD_OUR_TRIP_TYPES = ["L", "U"] as const;
+
+/** Transporter trips (IGT / Cross): every bill on one is an xd_transporter paper. */
+export const POD_TRANSPORTER_TRIP_TYPES = ["I", "C"] as const;
+
+/** A Received / Sent item stays on the Cross / IGT tab lists this long. */
+export const POD_LIST_KEEP_MS = 24 * 60 * 60 * 1000;
 
 /** app_settings keys (sql/2026-12-10-pod-settings.sql). */
 export const POD_SETTING_START_FROM = "pod.startFrom";

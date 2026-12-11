@@ -11,16 +11,22 @@ export type PodErrorCode =
   | "NOT_OUR_TRIP"
   | "NOT_STARTED"
   | "BEFORE_START"
-  | "NOTHING_TO_GIVE";
+  | "NOTHING_TO_GIVE"
+  | "NOT_ON_LIST"
+  | "CONFLICT";
 
 export interface PodErrorBody {
   error: string;
   code: PodErrorCode;
 }
 
+/** our = L / U truck (Check bills) · transporter = I / C · hand = dealer collects. */
+export type PodTripKind = "our" | "transporter" | "hand";
+
 /** One trip card, on any of the three tabs. */
 export interface PodTripCard {
   tripId: number;
+  tripKind: PodTripKind;
   tripNumber: string;
   /** YYYY-MM-DD */
   tripDate: string;
@@ -122,4 +128,54 @@ export interface PodCheckResult {
 export interface PodGiveResult {
   created: number;
   ridesGiven: number;
+}
+
+// ── Cross / IGT tab (step 4) ───────────────────────────────────────────────
+
+export type PodListSection = "transporter" | "hand" | "send";
+
+export interface PodListItem {
+  /** Stable key: `oi<id>` for transporter / hand, `ack<id>` for send. */
+  key: string;
+  section: PodListSection;
+  /** transporter / hand: the invoice row pressed. */
+  orderInvoiceId: number;
+  ackId: number | null;
+  billToName: string;
+  billDate: string | null;
+  invoiceNo: string | null;
+  obdNumber: string;
+  tripNumber: string | null;
+  /** received = Received (Sent on the send list). */
+  answer: "received" | "pending";
+}
+
+export interface PodListGroup {
+  key: string;
+  title: string;
+  subtitle: string | null;
+  items: PodListItem[];
+}
+
+export interface PodCrossBoard {
+  startFrom: string | null;
+  transporter: PodListGroup[];
+  send: PodListGroup[];
+  hand: PodListGroup[];
+  /** Pending items across the three sections — the tab badge. */
+  pendingCount: number;
+}
+
+export interface PodListPressBody {
+  section: PodListSection;
+  /** transporter / hand */
+  orderInvoiceId?: number;
+  /** send */
+  ackId?: number;
+  result: "received" | "pending";
+}
+
+export interface PodListPressResult {
+  item: PodListItem;
+  changed: boolean;
 }
