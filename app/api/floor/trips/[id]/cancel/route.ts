@@ -6,6 +6,7 @@ import { cancelledTripNumber, isTripNumberCollision } from "@/lib/trips/number";
 import { prisma } from "@/lib/prisma";
 import { DISPATCHED } from "@/lib/workflow-stages";
 import { setRowsTrip } from "@/lib/order-invoices/trip-link";
+import { closeRidesOnCancel } from "@/lib/pod/rides";
 import { onStopsWhere } from "@/lib/order-invoices/trip-read";
 import { RECORD_OBD_SELECT, recordObdOf } from "@/lib/order-invoices/links";
 import { loadPartsOf } from "@/lib/order-invoices/load-plan";
@@ -312,6 +313,11 @@ export async function POST(
       { status: 409 },
     );
   }
+
+  // POD Tracker ack papers (lib/pod/rides.ts, step 5): every live ride on the
+  // cancelled trip closes ('trip_cancelled'); the papers go back to waiting and
+  // the next trip — created later — picks them up. Never throws.
+  await closeRidesOnCancel(tripId, cancelledById);
 
   return NextResponse.json({
     trip: {

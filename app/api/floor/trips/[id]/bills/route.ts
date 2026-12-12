@@ -7,6 +7,7 @@ import { deleteTripDropIfEmpty, findOrCreateTripDrop } from "@/lib/trips/drop";
 import { logTripBills } from "@/lib/trips/activity";
 import { CHALLAN_LINKED } from "@/lib/workflow-stages";
 import { needsDerivedRepair, setRowsStops, setRowsTrip } from "@/lib/order-invoices/trip-link";
+import { runAckRideHooks } from "@/lib/pod/rides";
 import { foreignRowIds, groupByKey, moveRefusals, planAddRows, planRemoveRows, rowKeyOf, rowLabelOf, type TripBillRow } from "@/lib/order-invoices/trip-bills";
 import { effectiveDropInput, partShopKey, type PartShipToCols } from "@/lib/ship-to/effective";
 import { getTripSummariesByIds } from "@/lib/trips/queries";
@@ -549,6 +550,11 @@ export async function POST(
       obdNumbers: changedObds,
       movedWith: { tripId: source.id, tripNumber: source.tripNumber },
     });
+    // POD Tracker ack papers (lib/pod/rides.ts, step 5): rides whose dealer
+    // left the source close; waiting papers of the target's dealers join it
+    // (only with pod.tripAutoAdd on). Never throws, never touches a bill, and
+    // writes nothing the totals below read.
+    if (changed.length > 0) await runAckRideHooks({ add: tripId, left: [source.id], actorId });
     // Both trips as they stand now — the client's receipt, read back rather
     // than added up (another planner may be filling either load).
     const after = await getTripSummariesByIds([source.id, tripId]);
@@ -586,6 +592,13 @@ export async function POST(
     orderIds: changed,
     obdNumbers: changedObds,
   });
+  // POD Tracker ack papers (lib/pod/rides.ts, step 5): an add brings the
+  // waiting papers of this trip's dealers (pod.tripAutoAdd on); a remove closes
+  // the rides of a dealer whose last bill left. Never throws; the response
+  // below is unchanged.
+  if (changed.length > 0) {
+    await runAckRideHooks(action === "add" ? { add: tripId, actorId } : { left: [tripId], actorId });
+  }
 
   // Nothing achieved at all → 422. A SKIP counts as achieved: the bill is in the
   // state the caller asked for.

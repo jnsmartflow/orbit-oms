@@ -111,7 +111,13 @@ export const POD_SORT_FILE = {
 } as const;
 export type PodSortFile = (typeof POD_SORT_FILE)[keyof typeof POD_SORT_FILE];
 
-/** trip_ack_items.removedReason — chk_trip_ack_items_removed_reason. */
+/**
+ * trip_ack_items.removedReason — chk_trip_ack_items_removed_reason.
+ * Rides are MADE only by lib/pod/rides.ts (step 5: the bills route, with
+ * pod.tripAutoAdd on). checked = closed by a phone press on that trip
+ * (lib/pod/check.ts) · bill_to_left_trip / trip_cancelled = lib/pod/rides.ts
+ * (always on) · manual = no writer yet.
+ */
 export const POD_RIDE_CLOSE = {
   CHECKED: "checked",
   TRIP_CANCELLED: "trip_cancelled",

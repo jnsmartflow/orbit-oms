@@ -152,7 +152,8 @@ export const TRIP_STOPS_REFRESHED = "stops_refreshed";
  * sql/2026-12-09-bill-ack-tracker.sql STEP 4; the live CHECK has both).
  *   ack_items_added   — signed-copy papers put on the trip (trip_ack_items)
  *   ack_items_removed — papers taken off it (trip cancelled, bill-to left, by hand)
- * No writer yet — step 4 (auto-add on the bills route) brings them.
+ * Writer: logTripAckItems below, called by lib/pod/rides.ts (POD step 5,
+ * 2026-12-12 — the bills route and the cancel route).
  */
 export const TRIP_ACK_ITEMS_ADDED = "ack_items_added";
 export const TRIP_ACK_ITEMS_REMOVED = "ack_items_removed";
@@ -249,6 +250,11 @@ function withPastDay(detail: Prisma.InputJsonValue | undefined): Prisma.InputJso
   return { ...(detail as Prisma.InputJsonObject), pastDay: true };
 }
 
+/** "2 ack papers" / "1 ack paper". */
+function ackPapers(n: number): string {
+  return `${n} ack paper${n === 1 ? "" : "s"}`;
+}
+
 /** "3 bills" / "1 bill" — the count phrase every summary below shares. */
 function bills(n: number): string {
   return `${n} bill${n === 1 ? "" : "s"}`;
@@ -324,6 +330,35 @@ export async function logTripCreated(opts: {
  * (lib/tint/base-feed.ts — "joined this trip today") see a move-in exactly as an
  * add, which is what it is for them.
  */
+/**
+ * POD Tracker ack-only papers put on / taken off this trip (lib/pod/rides.ts).
+ * ONE row per trip per call, never one per paper. A paper is not a bill — the
+ * summary says "ack paper" so nobody reads it as a load change.
+ *   reason  bill_to_left_trip — the dealer's last bill left the trip
+ *           trip_cancelled    — the trip was cancelled
+ */
+export async function logTripAckItems(opts: {
+  tripId: number;
+  actorId: number;
+  direction: "add" | "remove";
+  ackIds: number[];
+  invoiceNos: string[];
+  reason?: "bill_to_left_trip" | "trip_cancelled";
+}): Promise<void> {
+  const n = opts.ackIds.length;
+  if (n === 0) return;
+  const added = opts.direction === "add";
+  const why =
+    opts.reason === "bill_to_left_trip" ? " (dealer left the trip)" : opts.reason === "trip_cancelled" ? " (trip cancelled)" : "";
+  await writeActivity({
+    tripId: opts.tripId,
+    action: added ? TRIP_ACK_ITEMS_ADDED : TRIP_ACK_ITEMS_REMOVED,
+    actorId: opts.actorId,
+    summary: `${added ? "+" : "−"}${ackPapers(n)}${why}`,
+    detail: { ackIds: opts.ackIds, invoiceNos: opts.invoiceNos, ...(opts.reason ? { reason: opts.reason } : {}) },
+  });
+}
+
 export async function logTripBills(opts: {
   tripId: number;
   actorId: number;
