@@ -7,7 +7,7 @@
 // Rules applied here:
 // - D.2  Whole delivery skipped when every line is ZZRE.
 // - E    Mixed ZZRE lines dropped + warning.
-// - 0.   Drop rows where Delivery Type ≠ "LF" (returns embedded in non-
+// - 0.   Drop rows where Delivery Type is not LF / ZZLF (returns embedded in non-
 //        return deliveries). Recorded in `skipped[]` with reason "non-LF row".
 // - 1.   Drop rows where Delivery quantity is null or 0 (silently —
 //        SAP convention: qty=0 means "not yet picked" or "fully picked,
@@ -33,7 +33,10 @@ import type { GroupedDelivery } from "./group-rows";
 import {
   KNOWN_ITEM_CATEGORIES,
   RawSapRow,
+  SALES_DELIVERY_TYPES,
+  SALES_DELIVERY_TYPES_VL06F,
   SkippedRow,
+  VL06G_NORMAL_ITEM_CATEGORY,
   Warning,
 } from "./types";
 
@@ -67,8 +70,8 @@ type RowVerdict =
  * already been thrown away, and the units vanished silently. One function,
  * one answer, nothing to drift.
  */
-function classifyRow(r: RawSapRow): RowVerdict {
-  if ((r.deliveryType ?? "").toUpperCase() !== "LF")           return { keep: false, reason: "non-LF" };
+function classifyRow(r: RawSapRow, salesTypes: readonly string[]): RowVerdict {
+  if (!salesTypes.includes((r.deliveryType ?? "").toUpperCase())) return { keep: false, reason: "non-LF" };
   if (r.itemCategory === "ZZRE")                               return { keep: false, reason: "zzre" };
   if (r.deliveryQuantity === null || r.deliveryQuantity === 0) return { keep: false, reason: "qty-zero" };
   if (r.item <= 0)                                             return { keep: false, reason: "non-positive-item" };
@@ -99,11 +102,19 @@ export interface AppliedRulesResult {
   warnings:        Warning[];
 }
 
+export interface ApplyRulesOptions {
+  /** Keep ZZLF rows and know the ZZTN category. Default true. Only the OBD
+   *  paste passes false. */
+  acceptVl06g?: boolean;
+}
+
 /**
  * Apply per-row and per-delivery rules to grouped data. Returns interim
  * line shapes plus collected warnings/skipped.
  */
-export function applyRules(groups: GroupedDelivery[]): AppliedRulesResult {
+export function applyRules(groups: GroupedDelivery[], options: ApplyRulesOptions = {}): AppliedRulesResult {
+  const acceptVl06g = options.acceptVl06g !== false;
+  const salesTypes = acceptVl06g ? SALES_DELIVERY_TYPES : SALES_DELIVERY_TYPES_VL06F;
   const linesByDelivery = new Map<string, LineInterim[]>();
   const skipped:  SkippedRow[] = [];
   const warnings: Warning[]    = [];
@@ -132,7 +143,7 @@ export function applyRules(groups: GroupedDelivery[]): AppliedRulesResult {
     const skusWithBatchSubItems = new Set<string>();
     for (const r of g.rows) {
       if (r.item < BATCH_SUB_ITEM_FLOOR) continue;
-      const verdict = classifyRow(r);
+      const verdict = classifyRow(r, salesTypes);
       if (verdict.keep) skusWithBatchSubItems.add(verdict.material);
     }
 
@@ -145,7 +156,7 @@ export function applyRules(groups: GroupedDelivery[]): AppliedRulesResult {
       // Rules 0/E/1/J.3/J.4, in that order, from the shared classifier. The
       // switch only decides how each rejection is REPORTED — the conditions
       // themselves live in classifyRow and nowhere else.
-      const verdict = classifyRow(r);
+      const verdict = classifyRow(r, salesTypes);
       if (!verdict.keep) {
         switch (verdict.reason) {
           case "non-LF":
@@ -225,7 +236,8 @@ export function applyRules(groups: GroupedDelivery[]): AppliedRulesResult {
 
       // Category warnings — emitted per usable row regardless of grouping.
       const category = r.itemCategory ?? "";
-      const isKnown  = (KNOWN_ITEM_CATEGORIES as readonly string[]).includes(category);
+      const isKnown  = (KNOWN_ITEM_CATEGORIES as readonly string[]).includes(category)
+        || (acceptVl06g && category === VL06G_NORMAL_ITEM_CATEGORY);
       if (!isKnown) {
         warnings.push({
           delivery:   g.delivery,

@@ -104,11 +104,25 @@ export interface RawSapRow {
 export const KNOWN_ITEM_CATEGORIES = ["TAN", "Z007", "ZKL3", "ZINR", "ZZRE"] as const;
 export type KnownItemCategory = typeof KNOWN_ITEM_CATEGORIES[number];
 
+/** VL06G's normal (non-tint) sales line, 2026-12-12. Known only when
+ *  acceptVl06g is on; Z007 is still the one tint category. */
+export const VL06G_NORMAL_ITEM_CATEGORY = "ZZTN";
+
 /**
- * Surat depot's SAP shipping point; auto-import stores "Surat Depot" in the
- * same field and never passes through this parser.
+ * Surat depot's SAP shipping points: IN53 on VL06F bills, 2A61 on VL06G bills
+ * (2026-12-12). Auto-import stores "Surat Depot" in the same field and never
+ * passes through this parser.
  */
-export const DEPOT_SHIPPING_POINT = "IN53";
+export const DEPOT_SHIPPING_POINTS: readonly string[] = ["IN53", "2A61"];
+
+/**
+ * Delivery types that are sales: LF (VL06F) and ZZLF (VL06G, 2026-12-12).
+ * Everything else, e.g. the ZLR return, is dropped.
+ */
+export const SALES_DELIVERY_TYPES: readonly string[] = ["LF", "ZZLF"];
+
+/** Before VL06G. Still the rule for the ODB paste (acceptVl06g: false). */
+export const SALES_DELIVERY_TYPES_VL06F: readonly string[] = ["LF"];
 
 // ─── Errors (named classes, instanceof-checkable by callers) ──────────────
 

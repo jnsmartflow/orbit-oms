@@ -4,6 +4,7 @@
 // lib/sap-parser/index.ts, which it mirrors step for step:
 //
 //   readPaste()    → flat RawSapRow[]  (replaces readSheet — the ONLY new stage)
+//   normaliseVl06gRows() → leading zeros + description clean-up (normal paste only)
 //   groupRows()    → bucket by Delivery + non-LF skip rule      (UNCHANGED)
 //   applyRules()   → category routing + qty / parent rules      (UNCHANGED)
 //   buildObds()    → assemble ObdInput[] from interims          (UNCHANGED)
@@ -21,6 +22,7 @@
 // PASTE_NAME_WIDTHS. Resolving the full name is a separate, DB-backed step.
 
 import { readPaste, type PasteRowError } from "./read-paste";
+import { normaliseVl06gRows } from "../sap-parser/vl06g";
 import { groupRows } from "../sap-parser/group-rows";
 import { applyRules } from "../sap-parser/apply-rules";
 import { buildObds } from "../sap-parser/build-obd";
@@ -41,10 +43,14 @@ export type SapPasteParseResult =
  *
  * `skipForeignShippingPoint` — rule D.1b (group-rows.ts). Omitted = true, the
  * normal paste. The OBD paste passes false: every shipping point is kept.
+ *
+ * `acceptVl06g` — the VL06G values (ZZLF, ZZTN, dropped leading zeros, "Â" in
+ * descriptions; sap-parser/vl06g.ts). Omitted = true. The OBD paste passes
+ * false and reads exactly as it did before 2026-12-12.
  */
 export async function parseSapPaste(
   block:   string,
-  options: { fallbackObdEmailDate: Date; skipForeignShippingPoint?: boolean },
+  options: { fallbackObdEmailDate: Date; skipForeignShippingPoint?: boolean; acceptVl06g?: boolean },
 ): Promise<SapPasteParseResult> {
   const read = readPaste(block);
 
@@ -60,8 +66,10 @@ export async function parseSapPaste(
     };
   }
 
-  const grouped = groupRows(read.rows, { skipForeignShippingPoint: options.skipForeignShippingPoint });
-  const applied = applyRules(grouped.groups);
+  const acceptVl06g = options.acceptVl06g !== false;
+  const rows    = acceptVl06g ? normaliseVl06gRows(read.rows) : read.rows;
+  const grouped = groupRows(rows, { skipForeignShippingPoint: options.skipForeignShippingPoint, acceptVl06g });
+  const applied = applyRules(grouped.groups, { acceptVl06g });
   const built   = await buildObds(grouped.groups, applied, options.fallbackObdEmailDate);
 
   const skipped = [

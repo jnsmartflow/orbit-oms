@@ -2388,8 +2388,8 @@ async function parseManualSapForm(req: Request): Promise<ParsedManualSapForm> {
 // ⚠ THE OBD PASTE (2026-10-15) RIDES THESE SAME TWO ACTIONS with `obd: true` in
 // the body — same session gate, same SAP_IMPORT_ENABLED gate, same import_obd
 // permission, same "manual-sap" source, by construction rather than by copy.
-// It differs in exactly three places, each marked "OBD MODE": rule D.1b is off
-// (any shipping point is kept), the headerFile marker is `[obd-paste] …`, and
+// It differs in exactly four places, each marked "OBD MODE": rule D.1b is off
+// (any shipping point is kept), the VL06G values are off (acceptVl06g, 2026-12-12), the headerFile marker is `[obd-paste] …`, and
 // upsertObd gets markObdImport (orders.isObdImport = true, sticky).
 
 /** Characters, not bytes. A full day is ~370 KB; Vercel refuses a 4.5 MB body
@@ -2473,8 +2473,8 @@ async function handleSapPastePreview(req: Request, _session: Session): Promise<N
 
   // DIFFERENCE vs .xlsx: a bad paste does not throw — it comes back blocked,
   // with EVERY unreadable line, and nothing is previewed.
-  // OBD MODE: rule D.1b off — no bill is skipped for its shipping point.
-  const pasteResult = await parseSapPaste(block, { fallbackObdEmailDate, skipForeignShippingPoint: !obdMode });
+  // OBD MODE: rule D.1b off — no bill is skipped for its shipping point — and VL06G values off.
+  const pasteResult = await parseSapPaste(block, { fallbackObdEmailDate, skipForeignShippingPoint: !obdMode, acceptVl06g: !obdMode });
   if (pasteResult.kind === "blocked") {
     return NextResponse.json(
       { ok: false, error: pasteResult.error, errors: pasteResult.errors },
@@ -2627,8 +2627,8 @@ async function handleSapPasteConfirm(req: Request, session: Session): Promise<Ne
 
   // Re-parsed here — the server is the only parsing authority; the preview's
   // result is never trusted for a write.
-  // OBD MODE: rule D.1b off, exactly as in the preview.
-  const pasteResult = await parseSapPaste(block, { fallbackObdEmailDate, skipForeignShippingPoint: !obdMode });
+  // OBD MODE: rule D.1b off and VL06G values off, exactly as in the preview.
+  const pasteResult = await parseSapPaste(block, { fallbackObdEmailDate, skipForeignShippingPoint: !obdMode, acceptVl06g: !obdMode });
   if (pasteResult.kind === "blocked") {
     return NextResponse.json(
       { ok: false, error: pasteResult.error, errors: pasteResult.errors },

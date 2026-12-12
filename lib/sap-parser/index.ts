@@ -12,6 +12,7 @@
 //
 // Pipeline:
 //   readSheet()    → flat RawSapRow[] with header validation
+//   normaliseVl06gRows() → leading zeros + description clean-up
 //   groupRows()    → bucket by Delivery + apply non-LF skip rule
 //   applyRules()   → category routing + two-tier qty rule per delivery
 //   buildObds()    → assemble ObdInput[] from interims
@@ -21,6 +22,7 @@
 // throw FileParseError or FileFormatError.
 
 import { readSheet } from "./read-sheet";
+import { normaliseVl06gRows } from "./vl06g";
 import { groupRows } from "./group-rows";
 import { applyRules } from "./apply-rules";
 import { buildObds } from "./build-obd";
@@ -56,7 +58,7 @@ export async function parseSapFile(
   options: ParseOptions,
 ): Promise<ParseResult> {
   const { rows, totalRows, warnings: readWarnings } = readSheet(buffer, options.sheetName);
-  const grouped = groupRows(rows);
+  const grouped = groupRows(normaliseVl06gRows(rows));
   const applied = applyRules(grouped.groups);
   const built   = await buildObds(grouped.groups, applied, options.fallbackObdEmailDate);
 
