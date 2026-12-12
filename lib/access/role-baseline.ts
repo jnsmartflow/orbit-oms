@@ -1,5 +1,11 @@
-import { getRolePermissionsForRoles, allPageKeys } from "@/lib/permissions";
+import {
+  getRolePermissionsForRoles,
+  allPageKeys,
+  resolveLanding,
+  NO_PAGES_PATH,
+} from "@/lib/permissions";
 import type { PagePermissions } from "@/lib/permissions";
+import { isSuperuser } from "@/lib/rbac";
 
 /**
  * What the ROLE system grants a person right now — the baseline /admin/access
@@ -99,6 +105,26 @@ export async function roleBaselineByUser(
   }
 
   return out;
+}
+
+/**
+ * "lands on …" text for one person on /admin/access — the same resolveLanding()
+ * login uses. `perms` is whatever the app enforces for them right now: their
+ * stored ticks in user mode, the role baseline in role mode.
+ */
+export function landsOnLabel(
+  user: UserForRoles & { isSuperuser: boolean },
+  perms: Record<string, PagePermissions>,
+): string {
+  const role  = primaryRoleSlug(user);
+  const roles = effectiveRoleSlugs(user);
+  // Session-shaped so the ONE two-arm rule in lib/rbac.ts answers, not a copy.
+  const superuser = isSuperuser({
+    user: { id: String(user.id), role, roles, isSuperuser: user.isSuperuser },
+    expires: "",
+  });
+  const path = resolveLanding({ role, roles, isSuperuser: superuser, perms });
+  return path === NO_PAGES_PATH ? "No pages" : path;
 }
 
 /** The five flags, in the order the screen shows them. */

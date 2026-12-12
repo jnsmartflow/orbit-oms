@@ -173,7 +173,7 @@ export function AccessManager({
       setPeople((prev) =>
         prev.map((p) =>
           p.id === selected.id
-            ? { ...p, stored: data.stored, differs: data.differs, missingRows: 0 }
+            ? { ...p, stored: data.stored, differs: data.differs, landsOn: data.landsOn, missingRows: 0 }
             : p,
         ),
       );

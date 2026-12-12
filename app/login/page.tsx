@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { ROLE_REDIRECTS } from "@/lib/rbac";
+import { getLandingPath } from "@/lib/permissions";
 import { LoginForm } from "./login-form";
 import { OrbitWordmark } from "@/components/shared/orbit-wordmark";
 
@@ -61,7 +61,7 @@ function istGreeting() {
 export default async function LoginPage() {
   const session = await auth();
   if (session?.user?.role) {
-    redirect(ROLE_REDIRECTS[session.user.role] ?? "/unauthorized");
+    redirect(await getLandingPath(session));
   }
 
   const { greeting, date } = istGreeting();

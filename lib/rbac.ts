@@ -17,9 +17,9 @@ export const ROLES = {
 } as const;
 
 // ── Login redirect map ────────────────────────────────────────────────────────
-// Single source for role → landing route. Imported by app/page.tsx (post-login
-// root redirect) and app/login/page.tsx (already-authenticated guard). Falls
-// back to /unauthorized at the call site if the role isn't in this map.
+// The PREFERRED landing route per job title. Do not redirect to it directly: a
+// job title grants no page, so getLandingPath() / resolveLanding() in
+// lib/permissions.ts use it only when the page opens for that person.
 export const ROLE_REDIRECTS: Record<string, string> = {
   admin: "/admin",
   dispatcher: "/place-order",

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { auth } from "@/lib/auth";
-import { ROLE_REDIRECTS } from "@/lib/rbac";
+import { getLandingPath } from "@/lib/permissions";
+import { SignOutButton } from "@/components/shared/sign-out-button";
 
 export const dynamic = 'force-dynamic';
 
 export default async function UnauthorizedPage() {
   const session = await auth();
   const role = session?.user?.role;
-  const homeHref = role ? (ROLE_REDIRECTS[role] ?? "/") : "/login";
+  const homeHref = role ? await getLandingPath(session) : "/login";
   const homeLinkLabel = role ? "Go to my dashboard" : "Back to login";
 
   return (
@@ -23,12 +24,15 @@ export default async function UnauthorizedPage() {
           </p>
         )}
       </div>
-      <Link
-        href={homeHref}
-        className="inline-flex items-center rounded-md border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50"
-      >
-        {homeLinkLabel}
-      </Link>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Link
+          href={homeHref}
+          className="inline-flex items-center rounded-md border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50"
+        >
+          {homeLinkLabel}
+        </Link>
+        {role && <SignOutButton />}
+      </div>
     </main>
   );
 }

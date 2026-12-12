@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { ROLE_REDIRECTS } from "@/lib/rbac";
 import {
   ACCESS_SECTIONS,
   allPageKeys,
@@ -9,6 +8,7 @@ import {
 import {
   differingPageKeys,
   effectiveRoleSlugs,
+  landsOnLabel,
   primaryRoleSlug,
   roleBaselineByUser,
   FLAGS,
@@ -54,7 +54,7 @@ export default async function AccessPage() {
 
   const users = await prisma.users.findMany({
     select: {
-      id: true, name: true, email: true, isActive: true,
+      id: true, name: true, email: true, isActive: true, isSuperuser: true,
       role:      { select: { name: true } },
       userRoles: { select: { role: { select: { name: true } } } },
     },
@@ -105,10 +105,8 @@ export default async function AccessPage() {
       initials:  initials(u.name),
       roleLabel: prettyRole(primary),
       extraRoles: Math.max(0, slugs.filter((s) => s !== primary).length),
-      // ROLE_REDIRECTS is keyed on the PRIMARY role and falls back to
-      // /unauthorized at both call sites (app/page.tsx, app/login/page.tsx) —
-      // reproduced, not guessed.
-      landsOn:   ROLE_REDIRECTS[primary] ?? "/unauthorized",
+      // The same resolver login uses, over the ticks the app is enforcing.
+      landsOn:   landsOnLabel(u, accessSource === "user" ? stored : baseline),
       missingRows: pageKeys.filter((k) => !storedRaw[k]).length,
       stored,
       baseline,

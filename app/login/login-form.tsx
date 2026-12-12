@@ -40,7 +40,7 @@ export function LoginForm({
         return;
       }
 
-      // Navigate to root — server component reads session and redirects by role
+      // Navigate to root — app/page.tsx redirects via getLandingPath()
       router.push("/");
       router.refresh();
     } catch {

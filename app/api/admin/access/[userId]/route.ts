@@ -4,8 +4,10 @@ import { requireSuperuser } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { logAdminAction } from "@/lib/audit/log";
 import { allPageKeys, pageLabel } from "@/lib/permissions";
+import { getAccessSource } from "@/lib/access/source";
 import {
   differingPageKeys,
+  landsOnLabel,
   roleBaselineByUser,
   FLAGS,
 } from "@/lib/access/role-baseline";
@@ -98,7 +100,7 @@ export async function PATCH(
   const target = await prisma.users.findUnique({
     where: { id: targetId },
     select: {
-      id: true, name: true, email: true,
+      id: true, name: true, email: true, isSuperuser: true,
       role:      { select: { name: true } },
       userRoles: { select: { role: { select: { name: true } } } },
     },
@@ -198,10 +200,13 @@ export async function PATCH(
   const baselines = await roleBaselineByUser([target]);
   const baseline  = baselines.get(target.id) ?? {};
 
+  const accessSource = await getAccessSource();
+
   return NextResponse.json({
     ok: true,
     changed: changedSummary.length,
     stored,
     differs: differingPageKeys(stored, baseline, pageKeys),
+    landsOn: landsOnLabel(target, accessSource === "user" ? stored : baseline),
   });
 }

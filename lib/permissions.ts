@@ -4,6 +4,8 @@ import { getAccessSource } from "@/lib/access/source";
 import { accessNotebook, notebookOn } from "@/lib/access/notebook-store";
 import type { RolePermRow } from "@/lib/access/notebook";
 import type { RolloutStage } from "@/auth.config";
+import type { Session } from "next-auth";
+import { ROLE_REDIRECTS, isSuperuser } from "@/lib/rbac";
 
 // ── Nav config ─────────────────────────────────────────────────────────────────
 
@@ -163,9 +165,10 @@ export const PAGE_NAV_MAP: NavItemConfig[] = [
 const ROLE_HREF_OVERRIDES: Record<string, Record<string, string>> = {
   // The "support" overrides (→ /support/customers, /support/skus, /support/routes,
   // /support/vehicles) were removed 2026-07-27, Support retirement step 4/8: those
-  // four pages were archived with the board (archive/2026-07-support/). The role
-  // now falls through to the default admin hrefs, which render the same data —
-  // /admin/customers uses the richer split view, the other three the same tables.
+  // four pages were archived with the board (archive/2026-07-support/). With no
+  // entry here the role takes the defaults: customers + vehicles →
+  // MASTERS_HREF_DEFAULTS below (/masters/*, tick-only), skus + routes_areas →
+  // /admin/*, which is superuser-only whatever the tick says.
   tint_manager: {
     customers:    "/tint/manager/customers",
     skus:         "/tint/manager/skus",
@@ -268,6 +271,133 @@ export function buildNavItems(
         ? { ...item, href: overrides[item.pageKey] }
         : item,
     );
+}
+
+// ── Landing page — where a person goes after login ────────────────────────────
+//
+// ONE owner (2026-12-12). A job title grants nothing since 2026-09-04, so
+// ROLE_REDIRECTS is only the PREFERRED page: it is used when it really opens for
+// this person, else the first page that does, else /no-pages.
+
+/** Everything a landing decision needs about one person. `isSuperuser` must come
+ *  from lib/rbac isSuperuser() — both arms, never the flag alone. */
+export interface LandingSubject {
+  /** Primary role slug (session.user.role). */
+  role:        string;
+  /** Merged role slugs (session.user.roles). */
+  roles:       string[];
+  isSuperuser: boolean;
+  perms:       Record<string, PagePermissions>;
+}
+
+export const NO_PAGES_PATH = "/no-pages";
+
+/**
+ * Would this PAGE_NAV_MAP page actually open for this person?
+ *
+ * 🔴 A MIRROR OF THE PAGE GATES, NOT A GATE. Each special case names the file it
+ * copies; change that gate and change this with it, or login sends people to
+ * Access Denied again. Everything not listed opens on its own canView tick.
+ */
+export function canOpenPage(pageKey: string, who: LandingSubject): boolean {
+  const { role, roles, perms } = who;
+  const can = (key: PageKey, action: ActionKey = "canView") =>
+    who.isSuperuser || perms[key]?.[action] === true;
+  const hasAnyRole = (allowed: string[]) => roles.some((r) => allowed.includes(r));
+  // app/(tint)/tint/manager/layout.tsx — wraps every /tint/manager/* page.
+  const passesTintManagerLayout = () => can("tint_manager") || can("delivery_challans");
+
+  switch (pageKey) {
+    // app/(operations)/operations/layout.tsx (any role) + the two page.tsx files
+    // under it (PRIMARY role). Neither reads a tick.
+    case "operations_tinting":
+    case "operations_tint_operator":
+      return hasAnyRole(["operations", "admin"]) && ["operations", "admin"].includes(role);
+
+    // app/(import)/import/layout.tsx — canImport, not canView.
+    case "import_obd":
+      return can("import_obd", "canImport");
+
+    // Master data: the gate depends on which copy of the screen the href names.
+    case "customers":
+    case "vehicles":
+    case "skus":
+    case "routes_areas": {
+      // Each page.tsx checks its own canView, in every route group.
+      if (!can(pageKey)) return false;
+      const override = ROLE_HREF_OVERRIDES[role]?.[pageKey];
+      if (override?.startsWith("/tint/manager/")) return passesTintManagerLayout();
+      if (override) return true; // /dispatcher/* — app/(dispatcher)/layout.tsx has no gate
+      // /masters/* (MASTERS_HREF_DEFAULTS) is tick-only; /admin/* is
+      // requireSuperuser in app/(admin)/admin/layout.tsx.
+      return who.isSuperuser || MASTERS_HREF_DEFAULTS[pageKey] !== undefined;
+    }
+
+    // lib/trip-sheet/access.ts canViewTripSheets — trip_sheet OR floor.
+    case "trip_sheet":
+      return can("trip_sheet") || can("floor");
+
+    // app/(tint)/tint/manager/shades/page.tsx requireRole, inside the tint
+    // manager layout. The shade_master tick itself is not read.
+    case "shade_master":
+      return hasAnyRole(["admin", "tint_manager", "tint_operator"]) && passesTintManagerLayout();
+
+    // app/reports/page.tsx refuses nobody; with no report tick it is empty.
+    case REPORTS_NAV_PAGE_KEY:
+      return who.isSuperuser || canViewAnyReport(perms);
+
+    // app/attendance/page.tsx — any signed-in person (resolveLanding skips it).
+    case "attendance":
+      return true;
+
+    // app/(ops)/layout.tsx — role only; the tick is not read.
+    case "attendance_admin":
+      return hasAnyRole(["admin", "ops_admin"]);
+
+    default:
+      return can(pageKey as PageKey);
+  }
+}
+
+/**
+ * Where this person lands at login. Pure, so /admin/access can ask about
+ * somebody else; for the logged-in person use getLandingPath().
+ */
+export function resolveLanding(who: LandingSubject): string {
+  if (who.isSuperuser) return "/admin"; // first, before any tick is read
+
+  // Every nav row in PAGE_NAV_MAP order with this role's href overrides, built by
+  // buildNavItems itself (fed all-true ticks) so the two cannot drift. Attendance
+  // is left out: it opens for everyone and would hide /no-pages.
+  const everyPage = Object.fromEntries(ALL_PAGE_KEYS.map((key) => [key, ALL_TRUE]));
+  const rows = buildNavItems(everyPage, who.role).filter((r) => r.pageKey !== "attendance");
+  const opens = (r: NavItemConfig) => canOpenPage(r.pageKey, who);
+
+  const preferred = rows.find((r) => r.href === ROLE_REDIRECTS[who.role]);
+  if (preferred && opens(preferred)) return preferred.href;
+
+  // A page they were ticked for beats one that opens on job title alone (the
+  // operations_* pages sit first in the map and read no tick).
+  const ticked = (r: NavItemConfig) =>
+    r.pageKey === REPORTS_NAV_PAGE_KEY || who.perms[r.pageKey]?.canView === true;
+  const fallback = rows.find((r) => ticked(r) && opens(r)) ?? rows.find(opens);
+  return fallback?.href ?? NO_PAGES_PATH;
+}
+
+/** The logged-in person's landing page. Never throws: if the ticks cannot be
+ *  read it returns the job-title page, which is what login did before. */
+export async function getLandingPath(session: Session | null): Promise<string> {
+  if (!session?.user) return "/login";
+  const role  = session.user.role;
+  const roles = session.user.roles ?? [role];
+  if (isSuperuser(session)) return resolveLanding({ role, roles, isSuperuser: true, perms: {} });
+  try {
+    const perms = await getAllPermissionsForRoles(roles);
+    return resolveLanding({ role, roles, isSuperuser: false, perms });
+  } catch (err) {
+    console.error("[landing] could not read page access; using the job-title page:", err);
+    return ROLE_REDIRECTS[role] ?? NO_PAGES_PATH;
+  }
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
