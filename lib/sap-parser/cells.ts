@@ -10,10 +10,11 @@ export function toStr(v: unknown): string {
   return String(v).trim();
 }
 
-/** Coerce a cell to a number. Returns null if missing or unparseable. */
+/** Coerce a cell to a number. Returns null if missing or unparseable. A text
+ *  cell may carry thousands commas: "16,000" is 16000 (parseFloat alone says 16). */
 export function toNum(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
-  const n = typeof v === "number" ? v : parseFloat(String(v));
+  const n = typeof v === "number" ? v : parseFloat(String(v).replace(/,/g, ""));
   return isNaN(n) ? null : n;
 }
 

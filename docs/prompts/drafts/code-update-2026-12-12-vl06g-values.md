@@ -32,6 +32,20 @@ values. Applies to **Paste from SAP** and **SAP file (.xlsx)** only. Auto-import
   `upsertObd({ dryRun: true })`: all matched the existing order, none would be created again.
 - VL06F fixture (`scripts/_compare-paste-vs-xlsx.ts`): all checks pass.
 
+## Addendum, same day: tab-separated list, and why the 10:22 paste skipped everything
+
+- **Production was still on the old code.** The Vercel build of `8c7e524b` failed at 07:31 IST, so the old
+  LF-only rule ran: 50 rows, 21 OBDs, all 21 `non-LF return` (BATCH-20261212-001 and -002). The commit
+  itself builds cleanly. Check the deploy status, not only the push.
+- **Tab-separated list now read.** `readPaste` split on "|" only, so SAP's text-with-tabs copy was refused
+  with "no header row was found". `splitCells` (`lib/sap-paste/read-paste.ts`) now also splits on tabs:
+  one leading tab is dropped, and a row exactly one cell short is read as a blank Batch. Header text
+  `DChl` in place of `Dv` was never a problem; that column's title is not checked.
+- **Thousands commas.** The paste already read "16,000" as 16000. The `.xlsx` reader gave 16 for a TEXT
+  cell; `toNum` (`lib/sap-parser/cells.ts`) now strips commas.
+- Today's list: 16 kept, 5 ZLR dropped, SMU resolved from RE / PJ / OF. Open point 1 below is closed for
+  lists that carry `DChl`.
+
 ## Open
 
 1. **Division.** The sample carries `DP` in column 4, not RE/PJ/DT/OF. `DP` is not in `DIVISION_TO_SMU`,

@@ -23,6 +23,10 @@
 //   ------------------------------------------------------------   ruler
 // 19 columns in the .xlsx order (CLAUDE_IMPORT.md §3.1). "." decimal, ","
 // thousands.
+//
+// Also accepted (2026-12-12): the same 19 columns TAB-separated, as SAP's
+// text-with-tabs copy gives them - no rulers, an empty first column on every
+// row, and the final tab missing when Batch is blank.
 
 import type { RawSapRow } from "../sap-parser/types";
 import { toStrOrNull } from "../sap-parser/cells";
@@ -99,11 +103,22 @@ const RULER_RE = /^[\s|\-+=]+$/;
 const NUMBER_RE = /^-?\d+(\.\d+)?$/;
 
 /**
- * Strip ONE leading and ONE trailing "|", split on "|", trim each cell.
- * Only whitespace is trimmed from the line first, so a missing edge pipe
+ * Pipe list: strip ONE leading and ONE trailing "|", split on "|", trim each
+ * cell. Only whitespace is trimmed from the line first, so a missing edge pipe
  * cannot eat a real cell.
+ *
+ * Tab list: strip ONE leading tab (SAP's empty first column), split on tab. A
+ * row exactly one cell short has a blank Batch, the last column; anything
+ * shorter keeps its length and is refused by the column-count check. The line
+ * is never trimmed first - a leading or trailing tab is a real cell edge.
  */
 function splitCells(line: string): string[] {
+  if (line.split("\t").length > line.split("|").length) {
+    const cells = line.replace(/^\t/, "").split("\t").map((c) => c.trim());
+    if (cells.length === COLUMN_COUNT - 1) cells.push("");
+    return cells;
+  }
+
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|")) s = s.slice(0, -1);
